@@ -10,6 +10,7 @@ namespace Launcher.App.ViewModels;
 
 public sealed class MainViewModel : ObservableObject
 {
+    private const string SettingsSaveError = "Не удалось сохранить настройки. Проверьте доступ к папке GameData и свободное место, затем повторите попытку.";
     private readonly ILauncherServerClient _serverClient;
     private readonly ISettingsStore _settingsStore;
     private readonly ISystemMemoryProvider _memoryProvider;
@@ -18,7 +19,8 @@ public sealed class MainViewModel : ObservableObject
     private readonly IProfileFileManager _profileFileManager;
     private readonly IManagedPackRemovalConfirmation _packRemovalConfirmation;
     private readonly IAppLogger _logger;
-    private readonly SemaphoreSlim _saveLock = new(1, 1);
+    private Task<bool> _pendingSettingsSave = Task.FromResult(true);
+    private bool _settingsLoaded;
     private LauncherSettings _settings = new();
     private BootstrapConfiguration? _bootstrap;
     private LauncherScreen _screen = LauncherScreen.Onboarding;
@@ -91,7 +93,7 @@ public sealed class MainViewModel : ObservableObject
         DeleteManagedPackCommand = new AsyncRelayCommand(DeleteManagedPackAsync, CanDeleteManagedPack);
         CancelGameCommand = new RelayCommand(CancelGame, () => IsGamePreparing);
         OpenSettingsCommand = new RelayCommand(OpenSettings, () => !IsBusy);
-        CancelSettingsCommand = new RelayCommand(CancelSettings, () => !IsBusy);
+        CancelSettingsCommand = new AsyncRelayCommand(FinishSettingsAsync, () => !IsBusy);
         ChangeServerCommand = new RelayCommand(BeginServerChange, () => !IsBusy);
         CheckForUpdatesCommand = new AsyncRelayCommand(
             CheckForUpdatesManuallyAsync,
@@ -137,7 +139,7 @@ public sealed class MainViewModel : ObservableObject
 
     public RelayCommand OpenSettingsCommand { get; }
 
-    public RelayCommand CancelSettingsCommand { get; }
+    public AsyncRelayCommand CancelSettingsCommand { get; }
 
     public RelayCommand ChangeServerCommand { get; }
 
@@ -429,6 +431,7 @@ public sealed class MainViewModel : ObservableObject
             : RamPolicy.GetDefaultRamMb(_totalMemoryMb);
         OnPropertyChanged(nameof(RamMb));
         OnPropertyChanged(nameof(RamDisplay));
+        _settingsLoaded = true;
 
         if (string.IsNullOrWhiteSpace(_settings.ServerUrl))
         {
@@ -516,9 +519,11 @@ public sealed class MainViewModel : ObservableObject
                 SelectedProfileId = selected.Id,
                 RamMb = RamMb,
             };
-            await SaveSettingsAsync(newSettings);
+            if (!await SaveSettingsAsync(newSettings))
+            {
+                return;
+            }
 
-            _settings = newSettings;
             _bootstrap = bootstrap;
             Profiles.Clear();
             foreach (GameProfile profile in profiles)
@@ -572,8 +577,13 @@ public sealed class MainViewModel : ObservableObject
         Screen = LauncherScreen.Settings;
     }
 
-    private void CancelSettings()
+    public async Task FinishSettingsAsync()
     {
+        if (!await FlushSettingsAsync())
+        {
+            return;
+        }
+
         IsChangingServer = false;
         ErrorText = null;
 
@@ -1109,45 +1119,82 @@ public sealed class MainViewModel : ObservableObject
 
     private void ScheduleSettingsSave()
     {
-        if (_bootstrap is null)
+        if (!_settingsLoaded)
         {
             return;
         }
 
-        _ = SaveCurrentSettingsSafeAsync();
+        _ = SaveSettingsAsync(CurrentSettings());
     }
 
-    private async Task SaveCurrentSettingsSafeAsync()
+    private LauncherSettings CurrentSettings() => new()
     {
-        try
+        // Only ConnectAsync can establish a new confirmed server. UI text may be
+        // an untested address, and no active profile is available while offline.
+        ServerUrl = _settings.ServerUrl,
+        Nickname = Nickname,
+        SelectedProfileId = _bootstrap is null ? _settings.SelectedProfileId : SelectedProfile?.Id,
+        RamMb = RamMb,
+    };
+
+    public async Task<bool> FlushSettingsAsync()
+    {
+        if (!_settingsLoaded)
         {
-            LauncherSettings settings = new()
+            ErrorText = "Настройки ещё не загружены. Дождитесь завершения запуска.";
+            return false;
+        }
+
+        Task<bool> pending = SaveSettingsAsync(CurrentSettings());
+        while (true)
+        {
+            bool saved = await pending;
+            if (ReferenceEquals(pending, _pendingSettingsSave))
             {
-                ServerUrl = _bootstrap?.BootstrapUri.AbsoluteUri,
-                Nickname = Nickname,
-                SelectedProfileId = SelectedProfile?.Id,
-                RamMb = RamMb,
-            };
-            await SaveSettingsAsync(settings);
-            _settings = settings;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _logger.Error("Could not save launcher settings.", exception);
-            ErrorText = "Не удалось сохранить настройки.";
+                return saved;
+            }
+
+            pending = _pendingSettingsSave;
         }
     }
 
-    private async Task SaveSettingsAsync(LauncherSettings settings)
+    private Task<bool> SaveSettingsAsync(LauncherSettings settings)
     {
-        await _saveLock.WaitAsync();
+        // Snapshot and enqueue on the UI thread, before any await. All writers,
+        // including ConnectAsync, share this ordered chain. Failed writes never
+        // poison the queue; Done/Close must wait for the latest snapshot.
+        _settings = settings;
+        _pendingSettingsSave = SaveQueuedSettingsAsync(_pendingSettingsSave, settings);
+        return _pendingSettingsSave;
+    }
+
+    private async Task<bool> SaveQueuedSettingsAsync(Task<bool> previous, LauncherSettings settings)
+    {
+        await previous;
         try
         {
             await _settingsStore.SaveAsync(settings);
+            if (ErrorText == SettingsSaveError)
+            {
+                ErrorText = null;
+            }
+
+            return true;
         }
-        finally
+        catch (Exception exception)
         {
-            _saveLock.Release();
+            ErrorText = SettingsSaveError;
+            try
+            {
+                _logger.Error("Could not save launcher settings.", exception);
+            }
+            catch (Exception)
+            {
+                // Logging may use the same unavailable disk. Keep the visible
+                // failure and allow a later save/close attempt to retry safely.
+            }
+
+            return false;
         }
     }
 

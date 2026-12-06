@@ -1,5 +1,29 @@
 # Выпуск Minecraft Launcher
 
+## Release Recovery — локальный снимок 02.11.2026
+
+**BLOCKED.** vpk 1.2.161 проверил настоящий вызов `VelopackApp.Run` в Main после
+получения authoritative locator и удержания startup lease. Skip/force не использовались.
+Локальные Setup/Portable/full 0.6.1 созданы и проверены; bundle содержит production
+GUI и helper, без diagnostic product/test host и PDB. Native strict updater pin сохранён.
+Сборка и форматирование успешны; итоговый полный regression 606 PASS / 12 FAIL / 1 skip.
+Оставшиеся 12 failures — Windows symlink privilege, не приняты как PASS.
+Native lifecycle 11 process cases и hung-helper component прошли; bundle-safety suite
+отклонила namespace ACL корня D:. ACL/checks не ослаблялись, полного native safety PASS нет.
+
+Installed GUI→helper→Coordinator→Setup, запуск Minecraft, uninstall и installed
+strict-to-strict update остаются NOT RUN. Владелец разрешил использовать текущую
+тестовую VM и заявил возможность отката; восстановление этим прогоном не проверено.
+Сначала требуется подходящая среда для оставшихся safety tests, затем disposable
+профиль и отдельные AppRoot/GameData для installed E2E. Изменять существующие игровые данные нельзя.
+
+Новый synthetic full 0.6.2 подготовлен только как private E2E input, не применён.
+Три memory-only feed сценария на реальном SDK 0.6.0 подтверждают отсутствие нового
+update при публикации без feed, но не квалифицируют legacy Apply.
+До installed qualification не публиковать feed/full/delta; native deny policy сохраняется.
+Стабильный Release/tag и release commit в этой задаче не созданы.
+Исторические результаты в разделах ниже не заменяют текущую квалификацию.
+
 Текущая stable-версия, verified main и последние результаты проверок находятся в
 [PROJECT_LEDGER.md](PROJECT_LEDGER.md). Эта инструкция не является разрешением
 создать tag, опубликовать Release или менять версию приложения.
@@ -861,15 +885,102 @@ GUI явно сообщает об этом; выбор другой папки 
 App/GameData на одном выбранном томе — контракт **чистой** установки. Перенос App или
 GameData существующего пользователя остаётся отдельным согласуемым направлением.
 
-Обновление использует current/package metadata, сохраняет channel и GithubSource;
-работает только с App/current, App/packages и App/packages/VelopackTemp. В SDK/native
-[locator 1.2.158](https://github.com/velopack/velopack/blob/1.2.158/src/lib-csharp/Locators/WindowsVelopackLocator.cs)
-есть LocalAppData fallback при unwritable App; то же поведение осталось в 1.2.161.
-Обязателен fail-closed preflight до SDK initialization и download/apply, проверка
-фактических locator paths и отказ от download вне App. Потеря прав/тома между проверкой
-и native I/O — отдельный fault-injection gate; отсутствие скрытого C: fallback в этом
-сценарии пока не доказано. Update/uninstall могут принудительно остановить App/guardian,
-поэтому согласование активной игры должно произойти **до** передачи управления vendor.
+Обновление использует current/package metadata, сохраняет channel и GithubSource.
+Локальная R01-кандидатура от 25.10.2026 вводит `UpdateInstallation` до SDK initialization,
+Check, Download и Apply: running EXE должен быть именно App/current/MinecraftLauncher.exe;
+PackId, sq.version, App, storage-root.json, installation-record/completion и HKCU должны
+согласовываться. Pending intent запрещает обычное обновление. Единственное исключение
+без installation records — исходный default App v0.6.0 с подтверждённой HKCU/manifest,
+без custom locator. Records, GameData и App автоматически не принимаются и не переносятся.
+
+SDK получает явный locator: App/current, App/packages, App/packages/VelopackTemp,
+App/Update.exe. Default WindowsVelopackLocator вообще не создаётся, в том числе в Program.
+Shared Control lease сохраняется на весь SDK call; opened directory objects/ancestors
+закреплены без delete-sharing, manifest закреплён read-only. Reparse/hardlink aliases,
+unsafe feed filenames и несовпадение исходной identity блокируют вызов. После read-only
+identity проверки допускаются только штатный Control lease и временные writability probes
+в подтверждённом App. Существующие ACL не исправляются.
+
+Причина исходного fallback подтверждена исходниками NuGet 1.2.161, repository commit
+`92d6a1c91716729d449034df5c50307dcce39493` из Velopack.nuspec:
+
+- [C# Windows locator](https://github.com/velopack/velopack/blob/92d6a1c91716729d449034df5c50307dcce39493/src/lib-csharp/Locators/WindowsVelopackLocator.cs)
+  ещё в конструкторе при unwritable App создаёт LocalAppData/PackId/packages и копирует
+  туда Update.exe. Проверка IsInstalled после конструктора уже опаздывает.
+- [UpdateManager](https://github.com/velopack/velopack/blob/92d6a1c91716729d449034df5c50307dcce39493/src/lib-csharp/UpdateManager.cs)
+  использует locator для .betaId, lock, partial/full/delta packages и extraction Update.exe;
+  delta preparation запускает native patch через ProcessStartInfo.
+- [UpdateExe.Apply](https://github.com/velopack/velopack/blob/92d6a1c91716729d449034df5c50307dcce39493/src/lib-csharp/UpdateExe.cs)
+  передаёт --rootDir/--packageDir, но
+  [Rust locator](https://github.com/velopack/velopack/blob/92d6a1c91716729d449034df5c50307dcce39493/src/lib-rust/src/locator.rs)
+  независимо повторяет fallback. Даже nondefault --packageDir при потере writable
+  status возвращается к standard logic. Выключателя no-fallback в этом контракте нет.
+
+**R01 fail-closed ограничение:** custom App разрешает managed check/full download,
+но native delta preparation и Apply отвергаются ДО SDK dispatch с понятной ошибкой.
+Native разрешён только если его fallback буквально совпадает с authoritative App
+(исходное default расположение). Это отказ от небезопасного действия, а не исправление
+native SDK и не полный installed-update PASS. Разблокирование native update custom App
+требует отдельного минимального vendor no-fallback контракта/проверенной версии updater
+и fault/E2E gate; C# probe не доказывает неизменность ACL, free space или доступности тома.
+No relocation/reinstall, Storage Manager и глобальные ACL/env изменения не добавлены.
+
+### R01.1 — решение по native no-fallback (план, 26.10.2026)
+
+Native-код и packaging в R01.1 **не изменяются**. Выбор основан на закреплённом
+Velopack 1.2.161 (`92d6a1c91716729d449034df5c50307dcce39493`), не на предположении,
+что --rootDir/--packageDir отключают fallback.
+
+| Вариант | Оценка |
+| --- | --- |
+| Поддерживаемый API / upstream change | В 1.2.161 такого API нет. Небольшой upstream strict-path change предпочтителен для долгосрочного сопровождения, но его принятие и доступность релиза не гарантированы |
+| Минимальная локальная native сборка | Рекомендуемый ближайший шаг: один закреплённый upstreamable patch с безусловным fail-closed выбором путей в updater, существующие CLI и nupkg full/delta сохраняются. Временный fork ограничен одним patch и воспроизводимым build |
+| Альтернативный full/delta apply | Другой CLI/только full с тем же Update.exe всё равно вызывает locator; Setup поверх установки был бы скрытой переустановкой. Собственный applier дублирует vendor transaction/restart/delta logic и увеличивает сопровождение. Не выбирать |
+
+Конкретная последовательность следующей реализации:
+
+1. Закрепить исходный commit и toolchain. В общем Windows native locator убрать
+   переход к LocalAppData и сброс explicit packageDir к default. Невозможность
+   подтвердить/использовать заданные root/packages/update paths должна возвращать
+   `Result::Err`/ненулевой exit **в самом месте выбора пути**, до create/copy/lock
+   в альтернативном каталоге. `new_with_manifest`/его callers адаптировать к Result;
+   не подменять это ещё одной предварительной writability проверкой. Бинарник для
+   Launcher всегда strict, поэтому Apply и patch не зависят от забытого CLI flag.
+   Upstream-совместимый вариант той же policy можно предложить отдельно; это не
+   разрешение создавать внешний PR в данном задании.
+2. Выпустить ровно этот patched updater как закреплённый build artifact с SHA-256
+   в существующем trusted catalog/build manifest. Все Setup/full/delta artifacts
+   должны использовать его. SDK DownloadUpdatesAsync извлекает Squirrel.exe из nupkg
+   в Update.exe: stock binary в следующем пакете иначе отменит исправление. Проверять
+   provenance/hash после extraction и непосредственно перед native dispatch; не
+   считать один capability string или успешный probe достаточным подтверждением.
+3. Первый переход со stock updater выполнять full-пакетом существующего формата,
+   без скрытой переустановки и без delta через непроверенный updater. После проверки
+   strict binary разрешать custom App native dispatch и обычный full/delta поток.
+   До этого текущий R01 deny для custom native Apply/delta остаётся включён.
+4. Native unit/process tests на новых synthetic roots: C:/D:, Unicode/пробелы,
+   root/package недоступны, ACL/space/volume failure между проверкой и I/O, explicit
+   packageDir недоступен, foreign/reparse root. Фиксировать неизменность заданных
+   путей и отсутствие fallback writes; ошибка должна оставаться ошибкой. Managed
+   boundary tests дополнить actual patched-binary identity/extraction/replacement.
+5. Только по отдельному разрешению выполнить installed full/delta E2E, включая
+   v0.6.0 → новую версию и сохранность GameData/Control. Перейти на официальный
+   upstream build лишь после проверки эквивалентного strict контракта и hashes;
+   тогда удалить временный patch, не поддерживать второй механизм обновления.
+
+Остающиеся P0: native strict binary и его доставка без обратной замены stock updater;
+корректное разрешение custom App Apply/delta после attestation; реальные full/delta
+update/fault gates и v0.6.0 compatibility. Ни один из них не объявляется пройденным
+тестами startup-contract R01.1. Работа над R02 не начинается.
+
+Проверки R01 используют реальный UpdateManager с synthetic packages/source и перехваченным
+IProcessImpl: native updater не запускается, restart/Exit не исполняется. Положительный
+физический D: отсутствует на тестовом хосте; недоступный D: проверен как отказ, не как
+успешный installed E2E. File symlink tests требуют отдельного capable host; junction и
+hardlink проверяются обычным токеном. Standalone tools/Launcher.UpdateE2EHarness остаётся
+историческим тестовым инструментом с default SDK, не production entry point и не
+подтверждение R01. Update/uninstall могут остановить App/guardian, поэтому согласование
+активной игры по-прежнему должно произойти **до** передачи управления vendor.
 
 Uninstall удаляет только проверенный App и его registration/shortcuts; parent base,
 GameData и Control сохраняются. Не добавлять автоматическую data cleanup. Повторная
@@ -931,13 +1042,57 @@ full и delta packages, offline/corrupt download и retry. Uninstall/reinstall �
 не форматировать и не заполнять текущие тома. SDK trace/Process Monitor должен подтвердить
 реальные write paths; только после этих gates installer считается release-ready.
 
+## R01.2: native update qualification
+
+R01.2.4 INCONCLUSIVE: native 27 checks и unit 12/12 PASS, updater не менялся.
+Restore/build PASS, но WPF temporary csproj на C: остановил observation window;
+writer PID не доказан. SDK/package/format/full regression NOT RUN; сначала изолировать
+WPF build placement, без native changes или blanket exclusions. Исторический
+R01.2.3 HOST_VARIANCE_CONFIRMED: Procmon доказал WriteFile внешнего pwsh.exe
+к конкретному cache object в контроле без updater; можно продолжить qualification
+без native changes, но она и regression ещё NOT RUN. Старые статусы не повышены.
+Исторический R01.2.2 INCONCLUSIVE: Python control PASS, native qualification остановлена после
+повторной неатрибутированной записи PowerShell cache. Три native сценария PASS,
+четвёртый raw FAIL из-за isolation flag. Нужна PID/file trace, остальные тесты и
+полная regression NOT RUN. Binary/source не менялись. Исторический
+R01.2.1 BLOCKED: default logging исправлен, Rust format, новая сборка/repro и
+Launcher build/format PASS, но native тесты остановлены после внешней записи
+PowerShell startup cache без доказанной PID attribution. Остальные logging/SDK/
+package/full regression NOT RUN. Исторический R01.2 isolation FAIL / original state
+INCONCLUSIVE сохранён. Новая кандидатура не допущена к использованию или выпуску.
+См. [Ledger](PROJECT_LEDGER.md) и
+[проверяемый native контракт/сборку](../native/strict-updater/README.md).
+Native SHA-256 закреплён в клиентском коде; JSON provenance не является runtime
+источником доверия. SDK Download удерживает этот updater без WRITE/DELETE sharing,
+поэтому Squirrel.exe не может его перезаписать. Проверка actual package и повторная
+проверка/pin перед dispatch обязательны. Штатная ошибка best-effort SDK extraction
+ожидаема при этом удержании; успех требует валидного пакета и неизменного updater.
+
+Для delta нельзя приравнивать digest реконструированного ZIP к digest опубликованного
+full: способы сжатия различаются. Разрешена только in-memory связь после реальной
+проверенной SDK delta цепочки и независимой проверки embedded updater/manifest;
+при рестарте неизвестный reconstructed cache блокируется, а не принимается по имени.
+Custom native admission пока не разблокирован. Stock v0.6.0 bootstrap не доказан;
+full package со strict updater не заменяет отдельную проверку перехода без старого SDK.
+
+В этом этапе собраны лишь synthetic full/delta/Setup/Portable с безвредным payload;
+Setup не выполнялся. Production release packaging, подпись, installed update и
+restart/data-preservation E2E NOT RUN. Existing package workflow не передаёт новые
+обязательные binary/archive inputs и должен оставаться BLOCKED до явной настройки;
+не заменять их stock helpers. Нельзя публиковать результат при отказе верификатора.
+
 ## Локальная упаковка
 
+Команда ниже — будущий workflow; при текущем BLOCKED не выполнять.
+
 ```powershell
-./scripts/build-release.ps1 -Version 0.6.0 -Channel stable
+./scripts/build-release.ps1 -Version 0.6.1 -Channel dev `
+  -StrictUpdaterPath D:\LauncherBuild\R012\native-output\Update.exe `
+  -VpkArchive C:\LauncherR01\artifacts\r012\vpk\vpk.nupkg `
+  -PythonPath <absolute-python.exe>
 ```
 
-Скрипт проверяет SemVer и allowlist канала до тяжёлой сборки, восстанавливает локальные tools/packages, публикует self-contained приложение, сверяет `ProductVersion` основного EXE, передаёт общую product icon в pinned `vpk pack`, проверяет обязательные artifacts и создаёт lowercase SHA-256 строки в `SHA256SUMS.txt`.
+Скрипт проверяет SemVer и allowlist канала до тяжёлой сборки, создаёт отдельный private vpk из hash-pinned archive вместо stock tool restore, восстанавливает packages, публикует self-contained приложение, сверяет `ProductVersion` основного EXE, передаёт общую product icon в pinned `vpk pack`, проверяет обязательные artifacts и создаёт lowercase SHA-256 строки в `SHA256SUMS.txt`.
 
 Перед публикацией скрипт оставляет в `releases.<channel>.json` только Full/Delta текущей версии. Это важно для `GithubSource`: каждая запись feed связывается с тем GitHub Release, в котором находится индекс, поэтому исторические пакеты не должны повторно указываться из нового Release. Проверенный предыдущий full package и legacy `RELEASES-<channel>` могут оставаться рядом локально для построения delta, но не включаются в publish-only `SHA256SUMS.txt`.
 
@@ -947,7 +1102,7 @@ Test-only `tools/Launcher.UpdateE2EHarness` позволяет проверит�
 
 ## GitHub Actions
 
-`.github/workflows/package.yml` запускается только вручную (`workflow_dispatch`) с inputs `version` и `channel`. Windows job выполняет restore/build/test/format, затем тот же release script, проверяет hash manifest и загружает каталог Velopack как Actions artifact. Permissions ограничены `contents: read`; workflow не создаёт tag или GitHub Release.
+`.github/workflows/package.yml` запускается только вручную (`workflow_dispatch`) с inputs `version` и `channel`. Windows job выполняет restore/build/test/format, затем тот же release script (R01.2 требует отдельного provisioning pinned inputs), проверяет hash manifest и загружает каталог Velopack как Actions artifact. Permissions ограничены `contents: read`; workflow не создаёт tag или GitHub Release.
 
 ## Официальные releases
 
@@ -966,3 +1121,9 @@ Production update source уже закреплён за публичным `lDie
 Для rollback публикуется новая, более высокая исправленная версия в том же channel. Не заменяйте содержимое уже опубликованной версии: feed, package hashes и пользовательские проверки должны оставаться воспроизводимыми. Downgrade не включён.
 
 Стабильные и предварительные сборки следует получать только из официального GitHub repository/release source. SHA-256 подтверждает целостность полученного файла, но не заменяет Authenticode identity. Коммерческая подпись может быть добавлена позже отдельным решением без изменения PackId.
+
+05.11.2026: 12 symlink cases прошли отдельным privileged runner; исторический полный
+606/12/1 не повышен до PASS. Native safety 178/178 в изолированном C: root;
+D: namespace rejection подтверждён отдельно без изменения ACL. Содержимое 49 файлов
+совпало с архивом, metadata attribution остаётся INCONCLUSIVE. Installed E2E NOT RUN:
+требуется проверенная точка восстановления разрешённой VM. Публичного v0.6.1 нет.

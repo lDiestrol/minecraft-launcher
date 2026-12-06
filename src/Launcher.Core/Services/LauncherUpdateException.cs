@@ -10,6 +10,7 @@ public enum LauncherUpdateError
     CheckFailed,
     DownloadFailed,
     ApplyFailed,
+    UnsafeInstallation,
 }
 
 public sealed class LauncherUpdateException : Exception

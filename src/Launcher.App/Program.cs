@@ -1,7 +1,7 @@
 using Velopack;
 using Launcher.Infrastructure.Game;
 using Launcher.Infrastructure.Persistence;
-using Launcher.Infrastructure.Installation;
+using Launcher.Infrastructure.Updates;
 
 namespace Launcher.App;
 
@@ -24,14 +24,20 @@ internal static class Program
             return;
         }
 
-        if (InstallationStartupGuard.TryAcquireVelopackStartup(args, out IDisposable? startupLease))
+        bool initialized = UpdateInstallationStartup.TryAcquire(args, out Velopack.Locators.IVelopackLocator? locator, out IDisposable? startupLease);
+        if (initialized)
         {
             using (startupLease)
             {
-                VelopackApp.Build()
-                    .SetAutoApplyOnStartup(false)
-                    .Run();
+                // Keep the real SDK call in the entry assembly for supported vpk verification,
+                // after authoritative identity/lease acquisition, never SDK auto-discovery.
+                VelopackApp.Build().SetLocator(locator!).SetArgs(args).SetAutoApplyOnStartup(false).Run();
             }
+        }
+        if (!initialized && args.Any(arg => arg.StartsWith("--veloapp-", StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.ExitCode = 6;
+            return;
         }
 
         App application = new();

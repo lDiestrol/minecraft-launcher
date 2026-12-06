@@ -22,7 +22,7 @@ public static class InstallationStartupGuard
         return true;
     }
 
-    private static bool TryAcquireVelopackStartup(string[] args, StorageRootResolver resolver, out IDisposable? lease)
+    internal static bool TryAcquireVelopackStartup(string[] args, StorageRootResolver resolver, out IDisposable? lease)
     {
         lease = null;
         try

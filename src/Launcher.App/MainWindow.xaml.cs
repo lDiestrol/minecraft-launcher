@@ -1,18 +1,58 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Launcher.App.ViewModels;
 
 namespace Launcher.App;
 
 public partial class MainWindow : Window
 {
     private const double CompactContentBreakpoint = 740;
+    private bool _closeApproved;
+    private bool _closePending;
 
     public MainWindow()
     {
         InitializeComponent();
         Loaded += (_, _) => ApplyResponsiveLayout();
+        Closing += Window_Closing;
+    }
+
+    private async void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_closeApproved || DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (_closePending)
+        {
+            return;
+        }
+
+        _closePending = true;
+        IsEnabled = false;
+        bool saved;
+        try
+        {
+            saved = await viewModel.FlushSettingsAsync();
+        }
+        finally
+        {
+            IsEnabled = true;
+            _closePending = false;
+        }
+
+        if (saved)
+        {
+            _closeApproved = true;
+            // Closing may complete synchronously; never call Close recursively
+            // while WPF is still processing the original Closing notification.
+            _ = Dispatcher.BeginInvoke(new Action(Close));
+        }
     }
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)

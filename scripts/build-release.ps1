@@ -8,7 +8,10 @@ param(
     [string]$Channel,
 
     [switch]$KeepPreviousReleases,
-    [string]$ArtifactDirectory
+    [string]$ArtifactDirectory,
+    [Parameter(Mandatory = $true)][string]$StrictUpdaterPath,
+    [Parameter(Mandatory = $true)][string]$VpkArchive,
+    [string]$PythonPath = 'python'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +64,13 @@ if (-not (Test-Path -LiteralPath $iconPath)) {
     throw "Launcher icon is missing: $iconPath"
 }
 
+# Never use the global/tool-manifest stock helper. Verify both inputs before publish cleanup.
+$strictStage = Join-Path $artifactsRoot ('strict-pack-' + [Guid]::NewGuid().ToString('N'))
+$strictScript = Join-Path $repoRoot 'scripts\strict-updater-package.py'
+$privateToolJson = & $PythonPath -B $strictScript prepare --updater $StrictUpdaterPath --vpk $VpkArchive --stage $strictStage
+if ($LASTEXITCODE -ne 0) { throw 'Strict updater/vpk provenance preflight failed.' }
+$privateVpk = ($privateToolJson | ConvertFrom-Json).Tool
+
 New-Item -ItemType Directory -Force -Path $publishRoot, $releaseRoot | Out-Null
 if (Test-Path -LiteralPath $publishDir) {
     Remove-Item -LiteralPath $publishDir -Recurse -Force
@@ -74,9 +84,6 @@ New-Item -ItemType Directory -Force -Path $publishDir, $releaseDir | Out-Null
 
 Push-Location $repoRoot
 try {
-    dotnet tool restore
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet tool restore failed.' }
-
     dotnet restore $solution -r win-x64
     if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed.' }
 
@@ -102,7 +109,7 @@ try {
 
     $notesPath = Join-Path $repoRoot "docs\release-notes\$Version.md"
     $vpkArguments = @(
-        'vpk', 'pack',
+        $privateVpk, 'pack',
         '--packId', 'lDiestrol.MinecraftLauncher',
         '--packVersion', $Version,
         '--packDir', $publishDir,
@@ -120,6 +127,9 @@ try {
 
     & dotnet @vpkArguments
     if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed.' }
+
+    & $PythonPath -B $strictScript verify --updater $StrictUpdaterPath --artifacts $releaseDir --stage (Join-Path $strictStage 'verification')
+    if ($LASTEXITCODE -ne 0) { throw 'Strict updater artifact verification failed; artifacts must not be published.' }
 
     $requiredArtifacts = @(
         (Get-ChildItem -LiteralPath $releaseDir -Filter '*-Setup.exe' -File),

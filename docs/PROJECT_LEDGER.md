@@ -1,5 +1,61 @@
 # Единый журнал Minecraft Launcher
 
+> Снимок 06.12.2026. Ветка `release/v0.6.1-preview.1` объединяет дерево GUI Bootstrapper
+> из [PR #14](https://github.com/lDiestrol/minecraft-launcher/pull/14), квалифицированный
+> локальный overlay R01 и Guardian, а также исправление offline settings. Production
+> `GameProcessGuardian.cs` совпадает с [PR #16](https://github.com/lDiestrol/minecraft-launcher/pull/16).
+> Экспериментальная ветка Setup Hook из [PR #15](https://github.com/lDiestrol/minecraft-launcher/pull/15)
+> хранится отдельно. Добавлены два теста Connect при ошибках записи и повторной попытке.
+> Опубликованная стабильная версия — [v0.6.0](https://github.com/lDiestrol/minecraft-launcher/releases/tag/v0.6.0).
+> Preview 1 предназначен для ручного тестирования и сохраняет внутреннюю версию 0.6.1.
+> Публичный запуск Preview требует отдельного согласования владельца. Assets ограничены
+> Setup, Portable, SHA256SUMS и примечаниями, без feed и full/delta.
+> Minecraft launch и installed Apply остаются открытыми проверками.
+
+> Локальный снимок 21.11.2026: исправление offline settings в отдельной ветке
+> `fix/v061-offline-settings`, от точного сохранённого кандидата (HEAD `32cfb2ec`,
+> включая исходный незакоммиченный qualification overlay). Подтверждено совпадение
+> установленного MinecraftLauncher.dll с исходным release payload по SHA-256.
+> Nickname/RAM сохраняются до подключения к серверу; единая последовательная очередь
+> сохраняет снимки настроек, Done и штатное закрытие окна ожидают последнюю запись.
+> Неподтверждённый ServerUrl не записывается, прежние подтверждённые ServerUrl/profile
+> сохраняются при offline-редактировании. Ошибка диска видна в UI и блокирует закрытие.
+> JsonSettingsStore, native GUI/helper/updater, feed и legacy policy не изменены.
+> Build/format и targeted App 28/28, settings store 6/6 PASS. Filtered regression:
+> 598 PASS / 13 FAIL / 1 skip; 17 unchanged StrictUpdaterTests исключены.
+> Помимо 12 известных symlink failures, synthetic HTTP test превысил 200ms budget
+> (338ms); отдельные baseline/candidate прогоны по 1 PASS не отменяют общий FAIL.
+> Итог задачи BLOCKED по regression; источник scheduling delay не доказан.
+> Исторические результаты ниже не пересматриваются. Установленная программа не заменяется,
+> публикация и commit/push не выполняются.
+
+> Актуальный локальный снимок: Finish Release Qualification, 05.11.2026. **BLOCKED, не опубликовано.**
+> 12/12 symlink cases прошли privileged runner; native safety 178/178 PASS в собственном C: root.
+> Ordinary full 606/12/1 остаётся историческим FAIL. Installed E2E NOT RUN до проверенной точки
+> восстановления среды; 49 file contents совпали с архивом, metadata origin INCONCLUSIVE.
+> Ветка `fix/v061-finish-qualification`; подробный итог — последний раздел этого Ledger.
+>
+> Далее исторический локальный снимок Release Recovery, 02.11.2026. **BLOCKED, не опубликовано.**
+> Новая ветка `fix/v061-release-recovery`, HEAD `32cfb2ec3d6cf33395b25c65315f571f21b5f988`;
+> R01 и Guardian перенесены из сохранённого кандидата без experimental authority R015/R016.
+> Реальный вызов `VelopackApp.Run` возвращён в entry assembly после проверенного locator/lease;
+> vpk 1.2.161 теперь проходит без skip/force. Auto-apply выключен, native pin и deny policy неизменны.
+> Исправлены Release-конфигурация Guardian TestHost, portable strict fixtures и PowerShell lease fixtures.
+> Restore/build/format PASS. Один полный финальный regression: **606 PASS / 12 FAIL / 1 skip**
+> (Core 587/12/1, App 19/0/0); 45 из 57 прежних отказов устранены, 12 требуют symlink privilege
+> и остаются FAIL. Assertions/security policy не ослаблялись; Windows privilege probe вернул 1314.
+> StrictUpdater 17/17 проходят в новом приватном root. Native window lifecycle: 11 cases и hung-helper
+> component PASS; bundle-safety suite отказала из-за небезопасного namespace ACL корня D:, без изменения ACL.
+> Созданы локальные Setup/Portable 0.6.1, проверены full package, native pin, GUI index и каждый payload hash.
+> Пакеты не установлены и не опубликованы. Synthetic full 0.6.2 подготовлен приватно, installed Apply NOT RUN.
+> Старый SDK metadata probe: 3/3 PASS для отсутствующего нового feed и отрицательного контроля;
+> это не квалификация installed legacy upgrade. Feed/full/delta не публикуются.
+> Владелец дополнительно разрешил текущую VM 103 вместо первоначального Golden prohibition и заявил
+> возможность отката. Успешное восстановление среды этим прогоном не проверялось. Ordinary-user identity/UAC
+> preflight пройден; новый disposable Windows profile и installed/Minecraft/uninstall E2E не запускались
+> при незакрытых safety gates. Независимая копия исходного архива пока не подтверждена, cleanup не выполнялся.
+> Commit/push/tag/merge/Release в этой задаче не выполнялись. Предыдущие снимки ниже исторические.
+
 > Реальный Windows10 Extraction → Cancel E2E, 18.10.2026, ordinary user. **PASS для диагностической отмены во время распаковки; НЕ installed GUI→Setup E2E.**
 > Проверенный source `6496570dd2bc7ee2c413d7a85d0c7647ff758fbf` из [PR #14](https://github.com/lDiestrol/minecraft-launcher/pull/14) (Open/Draft).
 > Отдельный [diagnostic Actions run 39108511220](https://github.com/lDiestrol/minecraft-launcher/actions/runs/39108511220), artifact ID `12128499831`; EXE SHA256 `c5777163b3dcce7b3aa92c1460f216ab3b287cd6b1e28ea6fde97e59ee9df63c`.
@@ -292,6 +348,314 @@
 > и baseline c5b1f66. Новый full **441/441** (23 новых), build 0 errors/warnings;
 > результаты и реальные границы vendor fault-injection — раздел 12 ниже.
 > Владелец разрешил отдельный fix commit и обычный push для повторного review, не merge.
+
+## R01.2.4 — qualification через cmd/Python, 31.10.2026
+
+Итог **INCONCLUSIVE**: native 27 checks PASS (24 real updater launches), unit 12/12
+PASS. Unit compilation отдельно разрешена; Update.exe не пересобирался, SHA-256
+FB62668CB184757082A15844205509695ED7AD5F7A79426040D333A8ECFD3642 сохранился.
+Direct cmd.exe /d /c -> Python -B ancestry проверена; контроль чистый. Новых
+PowerShell cache events нет. Исторические 87 manifest entries совпали, статусы не повышены.
+
+Restore/build PASS, 0 warnings/errors. Но WPF build внутри observation window создал
+и удалил C:/LauncherR01/src/Launcher.App/Launcher.App_g4fxqkbx_wpftmp.csproj
+(19:54:13.8280559 — 19:54:24.5787062 UTC), плюс directory events. Это соответствует
+GenerateTemporaryTargetAssembly naming contract, но writer PID не доказан.
+Не обходили flag: SDK/package/format/regression NOT RUN. Source hashes 195 repo files
+совпали до текущего documentation update. Минимальный следующий шаг — WPF build из
+hash-verified D: source copy либо вне native observation window, без blanket exceptions.
+
+В raw receipts сохранены harness initialization errors; исправлялись только новые
+тестовые команды/scripts. Product source changes 0, native/SDK defect не доказан.
+Полный 522/7/1 — исторический, не новый PASS. Sampled process graph имеет PID-reuse
+ограничение; не использовать его непроверенные связи как writer attribution.
+Evidence: D:/LauncherBuild/R012/artifacts/r0124-20261031-a/REPORT.md и result.json.
+Следующие SDK/package/regression, stock bootstrap/installed E2E/CI provisioning
+остаются незавершёнными. Commit/push/PR/release/R02 нет. После stop condition остановка.
+
+## R01.2.3 — Procmon attribution, 31.10.2026
+
+**HOST_VARIANCE_CONFIRMED** в новом контроле без updater. Procmon PID-attributed
+WriteFile SUCCESS к PowerShell startup cache выполнен внешним pwsh.exe PID 10340,
+parent codex.exe PID 10556, далее ChatGPT.exe PID 10488. UTC 11:42:13.4227092 —
+11:42:14.1084372. Logical watcher path и packaged physical path подтверждены одним
+volume/file ID. Capture-ready 11:41:33 предшествует parent Process Create 11:42:00.
+PML сохранена приватно на D:, SHA-256 C32163C560B5D344C5A30AF6D4E7792D3E8423DE98C52546A85F486B346270F5.
+Procmon закрыт, elevated fltmc exit 0 без PROCMON filter. Runtime exit 1 и дефект
+post-capture JSON serialization helper отдельно документированы, не скрыты.
+
+Старые результаты не повышены. Для исторического PID 2232 cache events предшествовали
+birth на 388/327 ms; фактический исторический writer ретроспективно не доказан.
+Рекомендуется продолжить R01.2 qualification без native changes, через прямой Python
+из cmd.exe с новым контролем; не делать blanket cache/LocalAppData exclusions.
+Qualification/regression/новый native запуск здесь NOT RUN. Native hash не менялся,
+исходники/установки/системные политики не менялись, commit/push/PR/release нет.
+Отчёт: D:/LauncherBuild/R012/artifacts/r0123-20261031-a/REPORT.md и result.json.
+
+## R01.2.2 — Python test runner, 31.10.2026
+
+Итог **INCONCLUSIVE**: разрешённая квалификация остановлена на повторной
+неатрибутированной записи внешнего PowerShell cache. Прежние R01.2/R01.2.1 JSON
+и BLOCKED статусы сохранены. Native source и бинарник не менялись, новых сборок нет.
+Ветка/HEAD `fix/r01-update-path-safety` / `9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`;
+fetch подтвердил origin/main `bd98ecd` и origin/feat/v0.6.1 `9c4f5cf`.
+Commit/push/PR/release не выполнялись; R02 не начинался.
+
+Один прямой Python runner с shell=False, запретом собственных PowerShell launches,
+process-scoped D: env, native PID/birth/image и sampled process tree. Используется
+прежний неизменённый FileSystemWatcher observer; весь LocalAppData/C: repo по-прежнему
+наблюдается, исключений cache нет. Контроль без updater PASS, внешних events нет,
+Velopack hashes совпали. Единственная новая native sequence: 4 запуска, Unicode Apply,
+missing PackagesDir, foreign-package отказ PASS; traversal exit 1 ожидаем, но raw FAIL
+из-за isolation flag, общий INCONCLUSIVE. Затем остановка, без повторного запуска.
+
+События 11:26:02.8460199Z и .9071433Z: Changed для
+LocalAppData/Microsoft/PowerShell/StartupProfileData-NonInteractive. Наблюдаемые
+потомки updater — только synthetic Fixture.exe; статический force_stop_package
+использует native process API. Это не доказывает независимость записи от продукта:
+нет PID/file attribution, sampled graph может пропускать короткие процессы.
+Отдельный внешний PowerShell parent инфраструктуры запуска не атрибутирован.
+Ни native defect, ни безопасность host activity не объявлены доказанными.
+
+Console-only/negative logging/unit/SDK/package/post-publication/regression **NOT RUN**
+после stop condition; stock zsdiff не создан. 522/7/1 остаётся историческим baseline.
+Updater SHA-256 сохранился `FB62668CB184757082A15844205509695ED7AD5F7A79426040D333A8ECFD3642`.
+Следующий минимальный шаг — PID-attributed filesystem trace (Procmon/эквивалент)
+до запуска внешнего PowerShell parent, с Process Create/Exit и WriteFile по cache,
+Velopack и всем потомкам продукта. Не очередное расширение контроллера и не blanket
+watcher exclusion. Capture/новый native прогон здесь не выполнялись.
+
+Новые evidence: `D:\LauncherBuild\R012\artifacts\r0122-20261031-a` — REPORT.md,
+result.json, timeline.json, control/qualification results и SHA256-EVIDENCE.json.
+Системный baseline полностью неизменным не объявляется; реальные установки,
+пользовательские GameData/Control, VM/PBS/VPN/production не затрагивались целевыми
+операциями. READY_FOR_INDEPENDENT_CODE_REVIEW / READY_FOR_RELEASE не достигнуты.
+
+## R01.2.1 — remediation и D: workspace, 31.10.2026
+
+Итог **BLOCKED**, не READY_FOR_INDEPENDENT_CODE_REVIEW и не READY_FOR_RELEASE.
+Ветка `fix/r01-update-path-safety`, HEAD `9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`;
+commit/push/PR/release не выполнялись. Fetch подтвердил main `bd98ecd` и
+feat/v0.6.1 `9c4f5cf`. Исторический R01.2 ниже сохраняется как прежний снимок.
+
+Read-only аудит: новый пустой логический NTFS D: 30 GiB, volume GUID
+`546009dc-4b8a-43af-bafd-955cc9bf2dd6`, serial `5EE0EE0D`, partition 5 disk 0.
+Это раздел того же 80 GiB QEMU disk, что C:, без отдельной physical fault isolation.
+До workspace найден только System Volume Information. Новый приватный
+`D:\LauncherBuild\R012` содержит Cargo/cache/target/TEMP, dotnet/NuGet и test outputs;
+окружение только process-scoped, существующие ACL и C: caches не менялись.
+
+Windows implicit log теперь console-only, explicit log — только новый проверенный
+локальный файл без overwrite/append/rotation/fallback. Writer/flush errors запрещают
+успех. Stable rustfmt 1.99.1 для всех изменённых Rust-файлов PASS (явный профиль).
+Обязательные post-publication ошибки registry, updater/stub sync и updated-hook
+распространяются; shortcuts и cleanup собственных backups — best effort.
+Atomic rollback не заявляется. Все new_with_manifest callers проверены статически;
+Cpp/Node API адаптированы, их отдельные сборки NOT RUN.
+
+Build updater A/B, Setup и Stub PASS; Setup/Stub не выполнялись. Raw A/B идентичен:
+`B57F8FFF886B6BBD7481C9D5E8DAB7FD59BD000FD7D6EC96EC092D372D1F4826`.
+Новый icon-normalized updater 5 342 720 bytes:
+`FB62668CB184757082A15844205509695ED7AD5F7A79426040D333A8ECFD3642`.
+Повторная icon normalization byte-identical; independent clean-host build NOT RUN.
+Launcher restore/build/format PASS, build 0 warnings/errors. Native patch:
+`D72A48765A8F3DC26E51C24A70E9D5CD35A41EE4614BDDB2D8677AB7901F198E`.
+
+После трёх native запусков тестирование остановлено: Unicode/spaces portable Apply
+и missing-custom-Packages отказ PASS. Foreign-package exit 1 ожидаем, но raw test
+FAIL из-за внешнего события. В 09:54:24.2015986Z и .2625708Z watcher зафиксировал
+Changed для LocalAppData/Microsoft/PowerShell/StartupProfileData-NonInteractive.
+PID attribution отсутствует; запись нельзя приписать updater или безопасно исключить.
+Дальнейшие native launches остановлены. Velopack SHA-256 before/after одинаковы;
+прежний log сохранил `F08E7219FCA3309320ABFBC99614448D15F423F25453E4964C57169303625605`.
+Историческое isolation FAIL / original state INCONCLUSIVE не менялось.
+
+Logging unit/CLI, остальные native, SDK, package tests и полная regression **NOT RUN**
+после stop condition. Исторические 522/7/1 не являются новым результатом. До новой
+разрешённой qualification требуется изолировать/атрибутировать побочные записи
+PowerShell-инфраструктуры; blanket watcher exclusions не допускаются.
+Evidence: `D:\LauncherBuild\R012\artifacts` — REPORT.md, result.json, observation,
+provenance, preserved-evidence, diffs и SHA256-EVIDENCE.json. Резерв D: 6 GiB сохранён.
+
+Оставшиеся P0: завершить qualification и полную regression; старые flaky failures;
+post-publication fault coverage; stock v0.6.0 bootstrap (BLOCKED); отдельно installed
+full/delta/restart/data preservation и CI provisioning pinned inputs. Disk-full/detach
+только на отдельно разрешённом disposable volume. Installed приложения, реальные
+GameData/Control, HKCU, production/PBS/network не затрагивались целевыми операциями.
+R02 не начинался.
+
+## R01.2 — исторический native strict updater, 26.10.2026
+
+Локальная кандидатура в `fix/r01-update-path-safety`, HEAD остаётся
+`9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`; commit/push/PR/release не выполнялись.
+Итог квалификации **BLOCKED**, не Release Candidate. R01.1 сохранён; новые проверки
+не разрешают custom Apply/delta и первый переход со stock v0.6.0.
+
+Добавлен [native patch и рецепт](../native/strict-updater/README.md) для Velopack
+`92d6a1c91716729d449034df5c50307dcce39493`, SDK/vpk 1.2.161. Удалены native
+LocalAppData/default-cache fallback и patch TEMP fallback; ошибки путей/позднего
+Apply распространяются без self-elevation. Финальный x64 MSVC updater после
+нормализации иконки: SHA-256
+`9FA1FC6D9C243FE04572BFC951DD1787D012BC7FAAAD3054CE2891EC1756AEFA`.
+Два завершённых повторных build дают одинаковый raw digest с `/debug:none`;
+checked local recipe воспроизводит финальный digest. Чистая независимая машина
+не проверялась. Одна native warning о документации сохранена.
+
+Managed guard держит проверенный updater без WRITE/DELETE sharing через SDK
+Download/native delta, независимо проверяет пакет и повторно пинит бинарник/пакет
+перед Apply. Реальный SDK не может вернуть stock updater через Squirrel.exe;
+валидный reconstructed ZIP имеет отдельный digest только после проверенной delta
+цепочки в текущем manager. Cross-session восстановление такой provenance не
+реализовано. Упаковка требует явные pinned binary/vpk inputs и проверяет actual
+full/Portable/Setup payload, реконструируя каждую delta в synthetic root.
+
+Проверки: **17/17** новых managed/real-SDK тестов, **6/6** targeted native unit,
+**11/11** реальных native сценариев, **10/10** packaging negative tests; actual
+synthetic full/delta/Setup/Portable verification PASS. В наблюдаемом диапазоне
+LocalAppData mutations для уникальных тестовых IDs отсутствуют; failed syscalls
+этот watcher не доказывает. Disk-full, потеря тома во время операции и positive D:
+**NOT RUN**; отсутствует отдельный разрешённый тестовый том. Новая реальная установка,
+installed update/uninstall/Recovery, VM/PBS/network/GitHub операции не выполнялись.
+
+Последний полный Launcher regression: **522 PASS / 7 FAIL / 1 skip**, общий **FAIL**.
+Семь прежних symlink privilege failures совпадают. В двух предыдущих full прогонах дополнительный
+`StorageRootSafetyTests.AtomicLaunch_PreservesArgumentsEnvironmentDirectoryStreamsAndExitCode`
+получил ActiveProcesses=1 сразу после выхода ребёнка (ожидался 0); в последнем full не повторился. Изолированно
+он проходит; в двух полных прогонах воспроизведён, причина сверх прежнего baseline
+не доказана. Отдельная read-only snapshot-копия R01.1 дала 486/7/1 для Core tests
+(вместе с историческими App tests baseline 505/7/1), без дополнительного Atomic отказа.
+Первый R01.2 full также имел timeout старого profile-lock теста; targeted recheck
+всех трёх его/Atomic случаев 3/3, во втором full timeout не повторился. Отказы не
+скрыты изменением тестов/прав; затронутый Job-код не менялся. Build/format финальной
+кандидатуры проверяются отдельно в локальном отчёте `artifacts/r012/REPORT.md`.
+
+Критический инцидент: реальные SDK delta tests записали default native журнал в
+`%LocalAppData%/velopack/velopack_lDiestrol.MinecraftLauncher.log`, вне sandbox.
+Текущая копия/метаданные сохранены в `artifacts/r012/native-logging-incident`;
+исходного снимка нет, поэтому исходное состояние INCONCLUSIVE. Оригинал оставлен,
+ничего снаружи не очищалось. Все 10 parsed native locations в журнале внутри
+новых тестовых каталогов; это не доказывает общий baseline. Нулевая активность
+watcher уникальных package-ID roots не равна отсутствию любых LocalAppData writes.
+Native прогоны остановлены. Нативный default logging требует отдельного исправления.
+Rust fmt check FAIL (включая добавленный код); после правки нужны новый build/hash
+и повторные тесты. На C: около 1 GiB; даже узкая очистка новых failed compiler
+intermediates отклонена автоматической проверкой `blocked by policy`, не выполнялась.
+Текущий бинарник — только frozen review artifact с известным дефектом изоляции.
+
+Остаточные P0: исправить default logging, форматирование/пересборку, проверить
+наследуемые post-publication best-effort I/O пути, расследовать flaky regression, квалифицировать native I/O
+faults в разрешённом disposable volume, отдельно проверить stock bootstrap без
+запуска старого SDK/obsolete hook и installed full/delta/restart с сохранением данных.
+Предложение bootstrap использует существующий internal PostOnly, не новый Storage
+Manager. Не реализован и не разрешён к live запуску. CI ещё не получает pinned
+native/vpk inputs: package job должен оставаться заблокированным. Перед следующим
+этапом нужен независимый review патча, wrapper и упаковки; R02 не начинался.
+
+## R01.1 — исправления review, 26.10.2026
+
+Работа продолжается в `fix/r01-update-path-safety`, HEAD
+`9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`, поверх сохранённой незакоммиченной
+R01-кандидатуры. Все 10 её исходных file hashes сверены перед изменениями.
+Read-only `git ls-remote` подтвердил прежние main/feat heads; fetch в общий Git-dir
+не выполнялся, чтобы записи этой задачи оставались внутри рабочей копии.
+Commit/push/PR/merge/release не создаются; PR #14/#15 и native-код не изменяются.
+
+Минимальное production исправление: `InvalidDataException` добавлен в
+`UpdateInstallation.IsPathFailure`. Ошибки size/schema/contract/identity records
+преобразуются в контролируемый UnsafeInstallation, IsInstalled/TryRunStartup
+возвращают false до SDK. Данные и pending gate не очищаются. SDK callback выполняется
+вне catch preflight: его InvalidDataException/IOException/InvalidOperationException
+пробрасываются без переклассификации, удерживаемые ресурсы освобождаются.
+
+Добавлены 33 проверки: 24 record-corruption cases (intent/receipt/completion ×
+empty/oversize/null/malformed/schema/contract/token/unknown-field), 3 callback-error
+cases и 6 process/install-hook cases. Использован существующий test host и
+WindowsInstallationJob с atomic Job assignment; положительный callback вызывает
+настоящий VelopackApp.Run с intercepted process Exit. Подтверждены owner/foreign
+Job membership, отсутствие требования ранних HKCU/completion, отказ при missing/
+contradictory pending и обычном запуске с pending, release файловых pins/leases.
+Фактический образ child — test host; путь Launcher в SDK identity является
+искусственной fixture injection. Это integration contract test, не настоящий Setup.
+
+Targeted: **33 PASS / 0 FAIL / 0 skip**. Подтверждающий полный прогон:
+Core **486 PASS / 7 FAIL / 1 skip**, WPF **19 PASS**, суммарно
+**505 PASS / 7 FAIL / 1 skip**, exit1; общий PASS не заявляется. Все 7 failures
+совпадают с историческим symlink baseline. Build — 0 warnings/errors, format
+verify-no-changes exit0. Исходные tests/UAC/Developer Mode/права не менялись.
+Первый full дал 504 PASS / 8 FAIL / 1 skip: дополнительно старый
+OtherProcessSession_BlocksSelectionAndReleasesOnExit завершился timeout. Он прошёл
+при одном отдельном повторе без правок; причина задержки не устанавливалась.
+Оба полных прогона и отдельный recheck сохранены, initial failure не переписан.
+Полный прогон/build/format и minimal diff сохраняются в отдельных локальных
+ignored artifacts R01.1. Первый targeted выявил ошибку новой fixture: snapshot читался при её же
+exclusive lease. Снимок перенесён до lease, сохранность проверяется после release;
+это не обход production lease или ослабление существующих tests.
+
+Native no-fallback остаётся планом: один pinned upstreamable patch strict native
+locator с контролируемым Err вместо fallback; локальный build до появления
+проверенного upstream контракта, без нового applier/формата пакетов. Обязательна
+защита от обратной замены updater при SDK extraction из следующего full/delta nupkg.
+Сравнение вариантов, последовательность и P0 — [releasing](releasing.md).
+Реальные installer/update/uninstall не выполняются; R02 не начинается.
+
+## R01 — локальная кандидатура Update Path Safety, 25.10.2026
+
+Fresh fetch: `origin/feat/v0.6.1` = `9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`,
+`origin/main` = `bd98ecd721298981508d54466d11089c1647ab4f`. Отдельная локальная ветка
+`fix/r01-update-path-safety`, HEAD остаётся на integration baseline; commit/push/PR
+не создавались. GitHub read-only: [PR #14](https://github.com/lDiestrol/minecraft-launcher/pull/14)
+Open Draft, head `32cfb2ec3d6cf33395b25c65315f571f21b5f988`;
+[PR #15](https://github.com/lDiestrol/minecraft-launcher/pull/15) Open Draft,
+head `5c0541094ae57d11d8e9bca4b7065f498b7d6bd3`. Их ветки и код не изменены.
+
+Реализованы read-only authority checks до SDK, явный fail-closed locator, повторная
+проверка перед Check/Download/Apply, Control lease на SDK call, opened path pins,
+reparse/hardlink rejection и safe package filenames. Узкое legacy исключение сохраняет
+original default v0.6.0 без adoption/миграции и создания installation records.
+InstallationStartupGuard изменён только для internal доступа к существующему overload;
+owned install-hook Job и shared startup lease contract сохраняются.
+
+**R01 не закрывает функциональный release gate custom App update.** Источники C# и
+native 1.2.161 проверены по commit из NuGet, а не по предположению о --rootDir:
+native locator имеет отдельный fallback без fail-closed API. Поэтому custom native
+delta/Apply теперь явно блокируются до SDK вызова; full download остаётся внутри App.
+Default native update допускается только при точном совпадении fallback с authority App.
+Нельзя считать это успешным реальным update, готовностью RC или основанием для merge.
+Нужен независимый review guard/legacy policy и минимальный native no-fallback контракт;
+R02 в этой работе не начинался. Подробный вызовной граф и границы — [releasing](releasing.md).
+
+Новые boundary tests используют настоящий UpdateManager и synthetic source/packages,
+перехватывая только process create/Exit; реальный installer/updater не выполняется.
+Покрыты Unicode/пробелы на C:, missing/corrupt/contradictory locator/records/registration,
+foreign/prefix App, traversal, pending state, writable failure, junction, hardlink,
+подмена namespace во время SDK call, lease lifetime, ошибка factory и unsafe feed paths.
+Положительный physical D: и file symlink на capable token остаются NOT RUN на этом хосте.
+Фактические проверки финального кода:
+
+| Проверка | Результат 25.10.2026 |
+| --- | --- |
+| Restore / build | Успех; build 0 warnings/errors, версия/зависимости Launcher не менялись |
+| Новые boundary tests | 38 PASS, 1 skipped theory (два file-symlink cases не выполнены из-за token capability); не считать skipped за PASS |
+| Полный test | Core 453 PASS / 7 FAIL / 1 skip; WPF 19 PASS; всего 472 PASS / 7 FAIL / 1 skip. Общий test exit1, не зелёный CI |
+| Контроль 7 failures | На чистом baseline 9c4f5cf все те же 7 symlink cases завершаются Win32 privilege 1314; код этих tests не менялся, UAC/Developer Mode не менялись |
+| Format / diff | verify-no-changes exit0; git diff --check чистый; CRLF |
+| Installed update | NOT RUN. Native process creation/Exit перехвачены; ни диагностический, ни production updater не выполнялся |
+
+Первый full attempt также имел отсутствующий dotnet в PATH дочерних fixture processes
+и cold PowerShell timeout; исправлена только process-local build environment. Во время
+разработки обнаружен и исправлен throw из IsPortable на traversal и слишком строгая
+проверка обычных SDK temp subdirectories. Неуспешные логи сохранены вместе с финальными;
+исторические counts не подменяют таблицу. Полный diff, JSON/контрольные суммы и TRX
+находятся в локальных ignored artifacts; отдельный tracked status/roadmap не создан.
+
+Подготовка build-среды: переносной .NET SDK 10.0.402, SHA512 проверен по официальному
+release metadata; пакеты/CLI home находятся в отдельном локальном tools directory.
+Первый restore автоматически создал пользовательский ASP.NET dev certificate localhost.
+Это непреднамеренный эффект SDK, а не изменение Launcher. По точному fingerprint,
+creation time и ASP.NET OID удалены только этот новый certificate и его private key;
+CurrentUser/My после этого пуст, сертификат не добавлялся в Trusted Root. Журналы
+первого запуска и адресного отката сохранены; дальнейшие commands отключают autogeneration.
+Не заявляется, что SDK вообще не имел этого побочного эффекта.
 
 ## 1. Назначение и источник состояния
 
@@ -1748,3 +2112,102 @@ README уже ведёт к Ledger/AGENTS. В сохраняемых истор�
 - [CI](../.github/workflows/ci.yml), [manual packaging](../.github/workflows/package.yml),
   [release script](../scripts/build-release.ps1),
   [test-only update harness](../tools/Launcher.UpdateE2EHarness/Launcher.UpdateE2EHarness.csproj).
+
+
+## Guardian PR #16 — preserved integration notes (historical source)
+
+
+## Guardian Lifecycle — публикация для Draft review, 01.11.2026
+
+Владелец разрешил один тематический commit, обычный push ветки
+`fix/guardian-job-lifecycle` и один Draft PR в `feat/v0.6.1`.
+Публикуемый scope: Guardian Job-empty/ownership barrier, ограничение повторных
+query logs, Atomic assertion, portable tests и связанные документы.
+Native SDK/updater, R01-кандидатура и VM-specific probes в этот patch не входят.
+
+Фактическая история публикации и текущий commit определяются
+[историей ветки](https://github.com/lDiestrol/minecraft-launcher/commits/fix/guardian-job-lifecycle),
+а номер и статус Draft PR —
+[PR этой ветки](https://github.com/lDiestrol/minecraft-launcher/pulls?q=is%3Apr+head%3Afix%2Fguardian-job-lifecycle).
+Ниже сохранён исторический снимок квалификации **до публикации**; его исходный HEAD
+и отсутствие commit/PR относятся только к тому моменту.
+
+READY_FOR_PR_REVIEW не означает CI PASS или READY_FOR_RELEASE. Локальный filtered
+regression остаётся 520 PASS / 7 FAIL / 1 skip; SDK 17 cases не повторялись.
+Текущий CI workflow настроен на main, а package workflow — на ручной запуск:
+отсутствие Actions для PR в feat/v0.6.1 нельзя считать успешной CI-проверкой.
+Независимый review обязателен; merge/release и R02 этим разрешением не предусмотрены.
+
+## R01.2.7 — историческая квалификация до публикации, 01.11.2026
+
+Локальная ветка `fix/guardian-job-lifecycle` от свежей
+[feat/v0.6.1](https://github.com/lDiestrol/minecraft-launcher/tree/feat/v0.6.1),
+HEAD `9c4f5cfe31aecedd7d8a2eba603e1bcf2951f8a7`; main `bd98ecd721298981508d54466d11089c1647ab4f`.
+На момент этой исторической квалификации commit/push/PR ещё не выполнялись.
+R01-кандидатура и historical evidence были сохранены.
+
+Job query unknown удерживает физическую ownership до подтверждённого Job-empty
+в success/recovery; hProcess не закрывается преждевременно. Повторные query errors
+агрегируются: первая сразу, затем не чаще раза в минуту в непрерывном эпизоде,
+при восстановлении — число всех ошибок/подавленных сообщений. Logger fault
+не снимает barrier. Постоянный отказ оставляет ownership занятой без unlock-timeout.
+AtomicJobProcess и WindowsGameJob не менялись; Atomic assertion ждёт настоящий ноль
+с диагностическим FAIL по deadline. VM-specific probes не перенесены.
+
+Restore/build/format verify PASS. Portable targeted **15/15**, Atomic targeted **1/1**
+прошли в отдельной ветке и в независимой R01 qualification-копии с теми же source SHA.
+Один заключительный filtered regression R01 + финальный Guardian: **520 PASS /
+7 FAIL / 1 skip**, общий test exit 1 сохранён. Семь baseline
+symlink failures полностью совпали; новых failures: 0.
+17 неизменённых ранее квалифицированных StrictUpdaterTests исключены; это не unfiltered full suite.
+SDK/native/packaging не повторялись. Час synthetic query failures проверен без реального
+часового ожидания: 36000 failures дают 60 error attempts и один recovery summary.
+Fixture ready имеет monotonic deadline 10s; timeout даёт FAIL с PID/birth/spawn/Job
+диагностикой, не успешность после sleep и не unlock.
+
+Итог **READY_FOR_PR_REVIEW**, не READY_FOR_RELEASE. Независимый review перед интеграцией;
+неизвестное состояние Job удерживается бесконечно. Поломанный logger не гарантирует
+сохранение recovery сообщения; safety barrier от записи лога не зависит.
+Новые outage episodes/flapping могут давать больше сообщений, чем один непрерывный отказ.
+Crash/witness recovery policy не менялась. User Minecraft, installed update/uninstall/Recovery,
+UAC, network/VPN/PBS не затрагивались. R02 не начинался; работа остановлена.
+
+
+## 2026-11-01 — local final release candidate, not published
+
+Separate release/v0.6.1-final-20261101 copy combines exact PR #14 production GUI, qualified R01 strict path/package protections and PR #16 Guardian. PR #15/R014 admission/R015 retention/R016 broker are not enabled. Native updater pin remains FB62668C…; native custom Apply/delta deny is unchanged. Public feed/full/delta upload is not authorized by successful local packaging alone. Installed E2E requires a separate Windows clone; Golden VM 103 is not an installation target. No tag/merge/release until mandatory gates pass. Final evidence is external to this source copy.
+
+
+### Final local gate result — 2026-11-01
+
+STATUS BLOCKED. Release restore/build passed (0 warnings/errors); final format passed after CRLF-only normalization. One solution test run: Core 540 PASS/57 FAIL/1 skip; App 19 PASS/0 FAIL. R016 historical 561/9/1 was not promoted. 17 StrictUpdater cases refused their fixed historical workspace; that protected R012 path was not reused. Other install-hook/crash/Guardian/reparse failures remain unresolved. No new full run masked them.
+
+Launcher/helper and production GUI stub compiled to isolated outputs. Private vpk packaging refused the new startup chain with "Unable to verify VelopackApp is called"; no skip/force flag bypassed the check. No verified Setup or Portable release exists. Native component binaries built but their runtime lifecycle suite was not run after the mandatory gate failed. Installed/Minecraft/uninstall E2E on a separate Windows clone is NOT RUN; Golden VM 103 unchanged. Legacy and strict-to-strict installed updates NOT RUN. No feed/full/delta publication, merge, release commit, tag or public Release.
+
+A private development backup preserves R01–R016, untracked sources, diffs, Git bundles, native binaries and essential evidence. All CRC/content hashes and restore of 7538 logical files passed; independent external storage remains unconfirmed because the owner will manually copy the local ZIP. 95029 historical file metadata records and all eight historical repository states remained unchanged. No historical cleanup or current-task bulk cleanup was performed. Current reports/source/build archives stay in Deliverables.
+
+## Finish Release Qualification — 05.11.2026
+
+STATUS BLOCKED: установленная квалификация ожидает проверенной точки восстановления.
+Новая локальная ветка `fix/v061-finish-qualification`, HEAD `32cfb2ec3d6cf33395b25c65315f571f21b5f988`.
+Production-код, qualified updater pin, GUI payload и Setup/Portable из Release Recovery не изменялись.
+12 symlink cases повторно дали 0 PASS/12 FAIL под обычным токеном и **12 PASS/0 FAIL**
+под временным привилегированным runner с SeCreateSymbolicLinkPrivilege. Assertions и UAC policy не менялись.
+Исторический полный regression **606 PASS/12 FAIL/1 skip** остаётся FAIL, не переименован в green full run.
+Native test namespace перенесён с volume-root sibling внутрь своего disposable test root.
+Вся цепочка родителей всё ещё проверяется. Новый положительный прогон **178/178 PASS** на C:;
+read-only namespace probe отдельно подтвердил отказ D: и принятие нового собственного root на C:.
+Production Installer под elevated token не запускался.
+
+Все 49 затронутых cache/fixture-файлов совпали по SHA-256 с исходным архивом.
+FileID/SDDL/extended attributes текущих объектов записаны; исторический inventory не содержал FileID/SDDL.
+0x40000 имеет контекстные значения FILE_ATTRIBUTE_EA/RECALL_ON_OPEN; прежний writer/источник
+не установлен. Content integrity PASS, metadata attribution INCONCLUSIVE; старый manifest не исправлялся.
+
+Разрешение владельца использовать VM 103 действует. В доступных инструментах, SSH-конфигурации,
+подключённых ресурсах и открытых окнах Proxmox/подтверждённая точка восстановления не найдены.
+Заявленная владельцем возможность отката не является выполненной проверкой восстановления.
+Создание disposable Windows profile, installed GUI→Setup, Minecraft, uninstall и installed update NOT RUN.
+v0.6.1 tag/Release не существуют на момент проверки; commit/push/tag/release в этой задаче не выполнялись.
+Legacy upgrade не требуется для выпуска; feed/full/delta запрещены до отдельной installed qualification.
+Независимая копия backup не подтверждена. Исторические и новые материалы сохранены без cleanup.

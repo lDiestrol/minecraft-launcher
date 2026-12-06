@@ -76,6 +76,25 @@ public sealed class JsonSettingsStoreTests : IDisposable
         Assert.Equal(0, settings.RamMb);
     }
 
+    [Fact]
+    public async Task SaveFailure_PreservesExistingJson_AndRemovesOnlyOwnTemporaryFile()
+    {
+        JsonSettingsStore store = CreateStore();
+        await store.SaveAsync(new LauncherSettings { Nickname = "Original", RamMb = 4096 });
+        string path = Path.Combine(_testDirectory, "settings.json");
+        byte[] before = await File.ReadAllBytesAsync(path);
+        using (FileStream pinned = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Exception? error = await Record.ExceptionAsync(() => store.SaveAsync(
+                new LauncherSettings { Nickname = "Replacement", RamMb = 2048 }));
+            Assert.True(error is IOException or UnauthorizedAccessException, $"Expected a Windows file access failure, got: {error}");
+            Assert.Equal(before, await File.ReadAllBytesAsync(path));
+            Assert.Empty(Directory.GetFiles(_testDirectory, "*.tmp"));
+        }
+
+        Assert.Equal("Original", (await store.LoadAsync()).Nickname);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_testDirectory))

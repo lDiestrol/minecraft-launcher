@@ -1,0 +1,3 @@
+# The strict updater build verifies the exact patch bytes. A blank unified-diff
+# context line contains a space by design.
+native/strict-updater/velopack-1.2.161.patch -text whitespace=-blank-at-eol

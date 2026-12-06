@@ -87,7 +87,22 @@ public sealed class WindowChromeBehaviorTests(ITestOutputHelper output)
             bool wasClosed = false;
             window.Closed += (_, _) => wasClosed = true;
             InvokeClick(closeButton);
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             Assert.True(wasClosed);
+
+            // Reuse the process's single WPF Application and STA dispatcher.
+            // Exercise real Closing notifications without a product startup.
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+            Task saveLifecycle = MainViewModelStartupTests.AssertWindowSaveLifecycleAsync();
+            DispatcherFrame frame = new();
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            _ = saveLifecycle.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)), TaskScheduler.Default);
+            DispatcherTimer deadline = new(TimeSpan.FromSeconds(20), DispatcherPriority.Send, (_, _) => frame.Continue = false, dispatcher);
+            deadline.Start();
+            Dispatcher.PushFrame(frame);
+            deadline.Stop();
+            Assert.True(saveLifecycle.IsCompleted, "Window save lifecycle exceeded the test deadline.");
+            saveLifecycle.GetAwaiter().GetResult();
 
             application.Shutdown();
         });

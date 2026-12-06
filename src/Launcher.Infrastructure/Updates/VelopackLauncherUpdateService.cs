@@ -4,6 +4,7 @@ using Launcher.Core.Services;
 using Velopack;
 using Velopack.Exceptions;
 using Velopack.Sources;
+using Velopack.Locators;
 
 namespace Launcher.Infrastructure.Updates;
 
@@ -11,7 +12,9 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
 {
     public const string UpdateRepositoryUrl = "https://github.com/lDiestrol/minecraft-launcher";
 
-    private readonly UpdateManager _updateManager;
+    private UpdateManager? _updateManager;
+    private readonly UpdateInstallation? _installation;
+    private readonly Func<IVelopackLocator, UpdateManager>? _managerFactory;
     private readonly IAppLogger _logger;
     private UpdateInfo? _availableUpdate;
     private VelopackAsset? _downloadedUpdate;
@@ -19,13 +22,19 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
 
     public VelopackLauncherUpdateService(IAppLogger logger)
         : this(
-            new UpdateManager(new GithubSource(
-                UpdateRepositoryUrl,
-                accessToken: null,
-                prerelease: true,
-                downloader: null)),
+            UpdateInstallation.Current(),
+            locator => new StrictUpdateManager(new GithubSource(
+                UpdateRepositoryUrl, accessToken: null, prerelease: true, downloader: null), locator: locator),
             logger)
     {
+    }
+
+    internal VelopackLauncherUpdateService(UpdateInstallation installation,
+        Func<IVelopackLocator, UpdateManager> managerFactory, IAppLogger logger)
+    {
+        _installation = installation;
+        _managerFactory = managerFactory;
+        _logger = logger;
     }
 
     internal VelopackLauncherUpdateService(UpdateManager updateManager, IAppLogger logger)
@@ -36,20 +45,22 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
 
     public string CurrentVersion => LauncherVersion.Current;
 
-    public bool IsInstalled => _updateManager.IsInstalled;
+    public bool IsInstalled => _installation?.IsInstalled ?? _updateManager!.IsInstalled;
 
-    public bool IsPortable => _updateManager.IsPortable;
+    public bool IsPortable => _installation?.IsPortable ?? _updateManager!.IsPortable;
 
     public async Task<LauncherUpdateInfo?> CheckForUpdatesAsync(CancellationToken cancellationToken)
     {
-        EnsureInstalled();
         EnterOperation();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using IDisposable? lease = AcquireInstallation();
+            EnsureInstalled();
             _logger.Info("Update check started.");
-            UpdateInfo? update = await _updateManager.CheckForUpdatesAsync();
+            UpdateInfo? update = await _updateManager!.CheckForUpdatesAsync();
             cancellationToken.ThrowIfCancellationRequested();
+            if (_installation is not null && update is not null) ValidateUpdate(update);
             _availableUpdate = update;
             _downloadedUpdate = null;
 
@@ -67,6 +78,7 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
         {
             throw;
         }
+        catch (LauncherUpdateException) { throw; }
         catch (NotInstalledException exception)
         {
             throw NotInstalled(exception);
@@ -90,13 +102,18 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
         IProgress<int>? progress,
         CancellationToken cancellationToken)
     {
-        EnsureInstalled();
-        UpdateInfo selectedUpdate = GetSelectedUpdate(update);
         EnterOperation();
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            using IDisposable? lease = AcquireInstallation();
+            EnsureInstalled();
+            UpdateInfo selectedUpdate = GetSelectedUpdate(update);
+            if (_installation is not null) ValidateUpdate(selectedUpdate);
+            if (selectedUpdate.DeltasToTarget.Length > 0) _installation?.EnsureNativePathsSafe();
+            _downloadedUpdate = null;
             _logger.Info($"Downloading Launcher update {update.Version}.");
-            await _updateManager.DownloadUpdatesAsync(
+            await _updateManager!.DownloadUpdatesAsync(
                 selectedUpdate,
                 value => progress?.Report(value),
                 cancellationToken);
@@ -107,6 +124,7 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
         {
             throw;
         }
+        catch (LauncherUpdateException) { throw; }
         catch (NotInstalledException exception)
         {
             throw NotInstalled(exception);
@@ -128,13 +146,22 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
 
     public void ApplyUpdateAndRestart(LauncherUpdateInfo update)
     {
-        EnsureInstalled();
-        VelopackAsset downloadedUpdate = GetDownloadedUpdate(update);
         EnterOperation();
         try
         {
+            using IDisposable? lease = AcquireInstallation();
+            EnsureInstalled();
+            VelopackAsset downloadedUpdate = GetDownloadedUpdate(update);
+            if (_installation is not null) UpdateInstallation.ValidateAsset(downloadedUpdate);
+            _installation?.EnsureNativePathsSafe();
+            using IDisposable? native = (_updateManager as StrictUpdateManager)?.AcquireApplyLease(downloadedUpdate);
             _logger.Info($"User requested apply/restart for Launcher update {update.Version}.");
-            _updateManager.ApplyUpdatesAndRestart(downloadedUpdate);
+            _updateManager!.ApplyUpdatesAndRestart(downloadedUpdate);
+        }
+        catch (LauncherUpdateException)
+        {
+            ExitOperation();
+            throw;
         }
         catch (NotInstalledException exception)
         {
@@ -154,10 +181,33 @@ public sealed class VelopackLauncherUpdateService : ILauncherUpdateService
 
     private void EnsureInstalled()
     {
-        if (!_updateManager.IsInstalled)
+        if (!_updateManager!.IsInstalled)
         {
             throw NotInstalled();
         }
+    }
+
+    private IDisposable? AcquireInstallation()
+    {
+        if (_installation is null) return null; // Existing injected-manager unit tests only.
+        IDisposable lease = _installation.Acquire(out IVelopackLocator locator);
+        try
+        {
+            _updateManager ??= _managerFactory!(locator);
+            return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private static void ValidateUpdate(UpdateInfo update)
+    {
+        UpdateInstallation.ValidateAsset(update.TargetFullRelease);
+        if (update.BaseRelease is not null) UpdateInstallation.ValidateAsset(update.BaseRelease);
+        foreach (VelopackAsset delta in update.DeltasToTarget) UpdateInstallation.ValidateAsset(delta);
     }
 
     private UpdateInfo GetSelectedUpdate(LauncherUpdateInfo update)

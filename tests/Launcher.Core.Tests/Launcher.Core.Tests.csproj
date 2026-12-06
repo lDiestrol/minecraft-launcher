@@ -25,10 +25,14 @@
     <Compile Include="..\..\tools\Launcher.InstallerDiagnosticHost\DiagnosticLaunchMarker.cs" Link="DiagnosticLaunchMarker.cs" />
     <Compile Include="..\..\src\Launcher.InstallHelper\InheritedPayloadPins.cs" Link="InheritedPayloadPins.cs" />
   </ItemGroup>
+  <PropertyGroup>
+    <GuardianTestHostOutputDirectory Condition="'$(GuardianTestHostOutputDirectory)' == ''">..\Launcher.Guardian.TestHost\bin\$(Configuration)\$(TargetFramework)</GuardianTestHostOutputDirectory>
+  </PropertyGroup>
   <Target Name="CopyGuardianTestHost" AfterTargets="Build">
     <ItemGroup>
-      <GuardianTestHostFiles Include="..\Launcher.Guardian.TestHost\bin\$(Configuration)\$(TargetFramework)\Launcher.Guardian.TestHost.*" />
+      <GuardianTestHostFiles Include="$(GuardianTestHostOutputDirectory)\Launcher.Guardian.TestHost.*" />
     </ItemGroup>
+    <Error Condition="!Exists('$(GuardianTestHostOutputDirectory)\Launcher.Guardian.TestHost.dll')" Text="Matching-configuration Guardian test host is missing; tests must not run an incomplete apphost." />
     <Copy SourceFiles="@(GuardianTestHostFiles)" DestinationFolder="$(OutDir)" />
   </Target>
 </Project>

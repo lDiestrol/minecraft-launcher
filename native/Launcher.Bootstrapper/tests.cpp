@@ -64,7 +64,7 @@ void newSafetyTests(const std::wstring& root, bundle& payload) {
     handle forbidden(CreateFileW(exe.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr)); require(!forbidden.valid());
     require(MoveFileW(exe.c_str(), (exe + L".replaced").c_str()) == FALSE);
     // Real Windows namespace walk, without adopting/modifying ACLs of an existing profile or shared workspace.
-    auto namespaceRoot = root.substr(0, 3) + L"LauncherBootstrapperSafety-" + guid();
+    auto namespaceRoot = root + L"\\namespace-" + guid();
     secureNamespace guard(namespaceRoot, sid); guard.child(namespaceRoot + L"\\.launcher-install");
     auto staging = namespaceRoot + L"\\.launcher-install\\bootstrap-" + guid(); guard.child(staging, true); guard.recheck(); require(true);
     require(MoveFileW(namespaceRoot.c_str(), (namespaceRoot + L"-replaced").c_str()) == FALSE);

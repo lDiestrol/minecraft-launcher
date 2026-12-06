@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
@@ -289,21 +288,17 @@ public sealed class StorageRootResolverTests
         using TestDirectory directory = new();
         StorageRootResolver resolver = directory.Resolver();
         resolver.ConfigureNewRoot(directory.GameData);
-        string lockPath = Path.Combine(resolver.ControlDirectory, "storage-root.lock").Replace("'", "''");
-        string command = $"$s = [IO.File]::Open('{lockPath}', 'Open', 'ReadWrite', 'ReadWrite'); " +
-            "try { [Console]::WriteLine('ready'); [Console]::ReadLine() | Out-Null } finally { $s.Dispose() }";
+        string lockPath = Path.Combine(resolver.ControlDirectory, "storage-root.lock");
         ProcessStartInfo start = new()
         {
-            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-                "WindowsPowerShell", "v1.0", "powershell.exe"),
+            FileName = Path.Combine(AppContext.BaseDirectory, "Launcher.Guardian.TestHost.exe"),
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardInput = true,
         };
-        start.ArgumentList.Add("-NoProfile");
-        start.ArgumentList.Add("-EncodedCommand");
-        start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
+        start.ArgumentList.Add("hold-shared-storage-lease");
+        start.ArgumentList.Add(lockPath);
         using Process process = Process.Start(start)!;
         try
         {

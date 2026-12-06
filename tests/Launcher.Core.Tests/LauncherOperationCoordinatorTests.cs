@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using Launcher.Core.Models;
 using Launcher.Core.Services;
 using Launcher.Infrastructure.Logging;
@@ -323,21 +322,16 @@ public sealed class LauncherOperationCoordinatorTests
         Assert.True(profileLock.TryAcquire("main", out IDisposable? initialLease));
         initialLease!.Dispose();
         string lockPath = Path.Combine(directory, ".locks", "main.lock");
-        string escapedPath = lockPath.Replace("'", "''", StringComparison.Ordinal);
-        string script = $"$lease = [IO.File]::Open('{escapedPath}', [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None); " +
-            "try { [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); [void][Console]::In.ReadLine() } finally { $lease.Dispose() }";
         ProcessStartInfo startInfo = new()
         {
-            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
+            FileName = Path.Combine(AppContext.BaseDirectory, "Launcher.Guardian.TestHost.exe"),
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
         };
-        startInfo.ArgumentList.Add("-NoProfile");
-        startInfo.ArgumentList.Add("-NonInteractive");
-        startInfo.ArgumentList.Add("-EncodedCommand");
-        startInfo.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
+        startInfo.ArgumentList.Add("hold-exclusive-profile-lease");
+        startInfo.ArgumentList.Add(lockPath);
         using Process owner = Process.Start(startInfo)!;
         FakePackSyncService pack = new((_, _, _) => Task.FromResult(PackResult()));
         FakeGameLaunchService game = new((_, _, _) => Task.FromResult(GameResult()));

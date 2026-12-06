@@ -6,7 +6,7 @@ using Launcher.Core.Services;
 
 namespace Launcher.App.Tests;
 
-public sealed class MainViewModelStartupTests
+public sealed partial class MainViewModelStartupTests
 {
     private static readonly Uri BootstrapUri = new("http://localhost:18080/launcher/bootstrap.json");
     private static readonly Uri ProfilesUri = new("http://localhost:18080/launcher/profiles.json");
@@ -229,7 +229,8 @@ public sealed class MainViewModelStartupTests
         LauncherSettings settings,
         StubServerClient serverClient,
         StubUpdateService? updateService = null,
-        StubLogger? logger = null)
+        IAppLogger? logger = null,
+        ISettingsStore? settingsStore = null)
     {
         LauncherOperationCoordinator operationCoordinator = new(
             new UnusedPackSyncService(),
@@ -240,7 +241,7 @@ public sealed class MainViewModelStartupTests
             operationCoordinator);
         return new MainViewModel(
             serverClient,
-            new StubSettingsStore(settings),
+            settingsStore ?? new StubSettingsStore(settings),
             new StubMemoryProvider(),
             operationCoordinator,
             updateCoordinator,

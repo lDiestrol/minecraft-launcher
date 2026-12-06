@@ -15,12 +15,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.App.Tests", "tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.InstallHelper", "src\Launcher.InstallHelper\Launcher.InstallHelper.csproj", "{CEBAA32A-3391-47E6-9B52-EEE40A67AFF9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Guardian.TestHost", "tests\Launcher.Guardian.TestHost\Launcher.Guardian.TestHost.csproj", "{614584E8-870B-4CDF-8CDB-908FE2DF58C1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{614584E8-870B-4CDF-8CDB-908FE2DF58C1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{614584E8-870B-4CDF-8CDB-908FE2DF58C1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{614584E8-870B-4CDF-8CDB-908FE2DF58C1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{614584E8-870B-4CDF-8CDB-908FE2DF58C1}.Release|Any CPU.Build.0 = Release|Any CPU
 		{03FC9DB6-7C5B-4644-9325-CFB8D34474EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{03FC9DB6-7C5B-4644-9325-CFB8D34474EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{03FC9DB6-7C5B-4644-9325-CFB8D34474EA}.Release|Any CPU.ActiveCfg = Release|Any CPU

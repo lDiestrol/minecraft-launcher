@@ -1,0 +1,1257 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 3c268e7c..897ca4af 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4989,7 +4989,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "anyhow",
+  "bitflags 2.13.2",
+@@ -5023,7 +5023,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack_bins"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "anyhow",
+  "bitflags 2.13.2",
+@@ -5076,7 +5076,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack_l18n"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "anyhow",
+  "fluent",
+@@ -5092,7 +5092,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack_libc"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "anyhow",
+  "cbindgen",
+@@ -5109,7 +5109,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack_nodeffi"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "lazy_static",
+  "log",
+@@ -5135,7 +5135,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "velopack_wix"
+-version = "0.0.0-local"
++version = "1.2.161"
+ dependencies = [
+  "anyhow",
+  "cfb",
+diff --git a/Cargo.toml b/Cargo.toml
+index ad589d0a..db4d1ecc 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,7 +15,7 @@ exclude = [
+ ]
+ 
+ [workspace.package]
+-version = "0.0.0-local"
++version = "1.2.161"
+ authors = ["Velopack Ltd, Caelan Sayler <git@caesay.com>"]
+ homepage = "https://velopack.io"
+ repository = "https://github.com/velopack/velopack"
+diff --git a/src/bins/build.rs b/src/bins/build.rs
+index 1c33e4ea..94999800 100644
+--- a/src/bins/build.rs
++++ b/src/bins/build.rs
+@@ -14,23 +14,30 @@ fn main() {
+     println!("cargo:rustc-env=NGBV_VERSION={}", version);
+ 
+     #[cfg(target_os = "windows")]
+-    winres::WindowsResource::new()
+-        .set_manifest_file("app.manifest")
+-        .set_version_info(winres::VersionInfo::PRODUCTVERSION, ver)
+-        .set_version_info(winres::VersionInfo::FILEVERSION, ver)
+-        .set("CompanyName", "Velopack")
+-        .set("ProductName", "Velopack")
+-        .set("ProductVersion", version)
+-        .set("FileDescription", &desc)
+-        .set("LegalCopyright", "Caelan Sayler (c) 2023, Velopack Ltd. (c) 2024")
+-        .compile()
+-        .unwrap();
++    {
++        println!("cargo:rerun-if-env-changed=R012_RESOURCE_TOOLKIT");
++        let mut resource = winres::WindowsResource::new();
++        if let Ok(toolkit) = env::var("R012_RESOURCE_TOOLKIT") {
++            resource.set_toolkit_path(&toolkit);
++        }
++        resource
++            .set_manifest_file("app.manifest")
++            .set_version_info(winres::VersionInfo::PRODUCTVERSION, ver)
++            .set_version_info(winres::VersionInfo::FILEVERSION, ver)
++            .set("CompanyName", "Velopack")
++            .set("ProductName", "Velopack")
++            .set("ProductVersion", version)
++            .set("FileDescription", &desc)
++            .set("LegalCopyright", "Caelan Sayler (c) 2023, Velopack Ltd. (c) 2024")
++            .compile()
++            .unwrap();
++    }
+ }
+ 
+ #[cfg(target_os = "windows")]
+ fn delay_load() {
+     let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+-    if features.contains("crt-static") {
++    if features.contains("crt-static") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         delay_load_exe("update");
+         delay_load_exe("setup");
+         delay_load_exe("stub");
+diff --git a/src/bins/src/commands/apply.rs b/src/bins/src/commands/apply.rs
+index cf259743..25ea016d 100644
+--- a/src/bins/src/commands/apply.rs
++++ b/src/bins/src/commands/apply.rs
+@@ -29,6 +29,8 @@ pub fn apply(
+     exe_args: Option<Vec<OsString>>,
+     hook_mode: HookRunMode,
+ ) -> Result<VelopackLocator> {
++    #[cfg(windows)]
++    let _path_pins = locator.pin_update_paths()?;
+     shared::operation_wait(wait);
+ 
+     let packages_dir = locator.get_packages_dir();
+diff --git a/src/bins/src/commands/apply_windows_impl.rs b/src/bins/src/commands/apply_windows_impl.rs
+index 2effdf5c..c4f002c6 100644
+--- a/src/bins/src/commands/apply_windows_impl.rs
++++ b/src/bins/src/commands/apply_windows_impl.rs
+@@ -1,7 +1,7 @@
+-use crate::{dialogs, shared, windows};
++use crate::{dialogs, shared};
+ use anyhow::{bail, Context, Result};
+-use std::{ffi::OsString, fs, path::PathBuf, time::Duration};
+-use velopack::{bundle::load_bundle_from_file, constants, locator::VelopackLocator, process};
++use std::{fs, path::PathBuf};
++use velopack::{bundle::load_bundle_from_file, constants, locator::VelopackLocator};
+ 
+ // fn ropycopy<P1: AsRef<Path>, P2: AsRef<Path>>(source: &P1, dest: &P2) -> Result<()> {
+ //     let source = source.as_ref();
+@@ -57,59 +57,15 @@ pub fn apply_package_impl(old_locator: &VelopackLocator, package: &PathBuf, hook
+         let _ = fs::remove_file(package);
+         e
+     })?;
++    if old_locator.get_manifest_id() != new_app_manifest.id {
++        bail!("Strict updater: package ID does not match the installation.");
++    }
+     let new_locator = old_locator.clone_self_with_new_manifest(&new_app_manifest);
+ 
+-    if !windows::is_directory_writable(&root_path) {
+-        if process::is_current_process_elevated() {
+-            bail!("The root directory is not writable & process is already admin. The update cannot continue.");
+-        } else {
+-            info!("Re-launching as administrator to update in {:?}", root_path);
+-
+-            let packages_dir = old_locator.get_packages_dir();
+-            let args: Vec<OsString> = vec![
+-                "apply".into(),
+-                "--norestart".into(),
+-                "--package".into(),
+-                package.into(),
+-                "--rootDir".into(),
+-                root_path.into(),
+-                "--packageDir".into(),
+-                packages_dir.into(),
+-            ];
+-            let exe_path = std::env::current_exe()?;
+-            let work_dir: Option<String> = None; // same as this process
+-                                                 // NB: show_window must be true for dialogs to be shown
+-                                                 // https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect#remarks
+-            let process_handle = process::run_process_as_admin(&exe_path, args, work_dir, true)?;
+-
+-            info!(
+-                "Waiting (up to 10 minutes) for elevated process (pid: {}) to exit...",
+-                process_handle.pid()
+-            );
+-            let result = process::wait_for_process_to_exit(process_handle, Some(Duration::from_secs(10 * 60)))?;
+-
+-            match result {
+-                process::WaitResult::WaitTimeout => {
+-                    bail!("Elevated process has not exited within 10 minutes. (TIMEOUT)");
+-                }
+-                process::WaitResult::ExitCode(code) => {
+-                    if code != 0 {
+-                        bail!("Elevated process has exited with ERROR: {}.", code);
+-                    } else {
+-                        info!("Elevated process has run successfully.");
+-                    }
+-                }
+-                process::WaitResult::NoWaitRequired => {
+-                    info!("Elevated process has not required waiting.");
+-                }
+-            }
+-            return Ok(new_locator);
+-        }
++    if !velopack::misc::is_directory_writable(&root_path) {
++        bail!("Strict updater: root is no longer writable; elevation/fallback is forbidden.");
+     }
+ 
+-    // Acquire exclusive lock AFTER the self-elevation check. If we acquired it before,
+-    // the non-elevated parent would hold the lock while waiting for the elevated child,
+-    // which would also try to acquire the lock — causing a deadlock.
+     let _mutex = old_locator.try_get_exclusive_lock()?;
+ 
+     let old_version = old_locator.get_manifest_version();
+@@ -156,7 +112,7 @@ pub fn apply_package_impl(old_locator: &VelopackLocator, package: &PathBuf, hook
+         }
+ 
+         // third, we try _REALLY HARD_ to stop the package
+-        let _ = shared::force_stop_package(&root_path);
++        shared::force_stop_package(&root_path).context("Strict updater: failed to stop the old App")?;
+         // fourth, we make as backup of the current dir to temp_path_old
+         info!("Backing up current dir to {:?}", temp_path_old);
+         shared::retry_io_ex(|| fs::rename(&current_dir, &temp_path_old), 1000, 10)
+@@ -204,44 +160,21 @@ pub fn apply_package_impl(old_locator: &VelopackLocator, package: &PathBuf, hook
+         //     }
+         // }
+ 
+-        // from this point on, we're past the point of no return and should not bail
++        // App is now published. Required failures remain errors; no automatic rollback is attempted.
+         // sixth, we write the uninstall entry
+         if !old_locator.get_is_portable() {
+-            if let Err(e) = crate::windows::registry::update_uninstall_entry(old_locator, &new_locator) {
+-                warn!("Failed to update uninstall entry ({}).", e);
+-            }
++            crate::windows::registry::update_uninstall_entry(old_locator, &new_locator)
++                .context("Strict updater: App published but uninstall registration update failed")?;
+         } else {
+             info!("Skipping uninstall entry for portable app.");
+         }
+ 
+-        // seventh, we run the post-install hooks
+-        if hook_mode == super::HookRunMode::All || hook_mode == super::HookRunMode::PostOnly {
+-            crate::windows::run_hook(&new_locator, constants::HOOK_CLI_UPDATED, 15);
+-        } else {
+-            info!("Skipping --veloapp-updated hook.");
+-        }
+-
+-        // update application shortcuts
+-        // should try and remove the temp dirs before recalculating the shortcuts,
+-        // because windows may try to use the "Distributed Link Tracking and Object Identifiers (DLT) service"
+-        // to update the shortcut to point at the temp/renamed location
+-        remove_temp_dir_timed(&temp_path_new);
+-        remove_temp_dir_timed(&temp_path_old);
+-
+-        if !old_locator.get_is_portable() {
+-            crate::windows::create_or_update_manifest_lnks(&new_locator, Some(old_locator));
+-        }
+-
+-        // done!
+-        info!("Package applied successfully.");
+-
+         // Sync Update.exe to root directory if we're running from a different location
+         let default_update_exe = &root_path.join("Update.exe");
+         let current_update_exe = std::env::current_exe()?;
+ 
+         if !current_update_exe.exists() {
+-            warn!("Current Update.exe path does not exist, skipping default path sync (this shouldn't happen)");
+-            return Ok(());
++            bail!("Strict updater: current updater disappeared before sync.");
+         }
+ 
+         match (
+@@ -258,23 +191,45 @@ pub fn apply_package_impl(old_locator: &VelopackLocator, package: &PathBuf, hook
+                 );
+                 match std::fs::copy(&current_update_exe, default_update_exe) {
+                     Ok(_) => info!("Successfully updated default Update.exe"),
+-                    Err(e) => warn!("Failed to update default Update.exe: {} (non-fatal)", e),
++                    Err(e) => return Err(e.into()),
+                 }
+             }
+             (_, Err(e)) => {
+-                warn!("Failed to compare Update.exe locations: {} (non-fatal)", e);
++                return Err(e.into());
+             }
+         }
+ 
+         // Sync stub executable(s) to root directory.
+-        let _ = bundle.extract_stubs_to_dir(&root_path);
++        bundle.extract_stubs_to_dir(&root_path)?;
++
++        // Required updated hook must see the synchronized updater/stub. No obsolete-hook
++        // contract is changed: it remains an advisory pre-publication notification.
++        if hook_mode == super::HookRunMode::All || hook_mode == super::HookRunMode::PostOnly {
++            if !crate::windows::run_hook(&new_locator, constants::HOOK_CLI_UPDATED, 15) {
++                bail!("Strict updater: App published but required updated hook did not complete successfully");
++            }
++        }
++        // Shell presentation is cosmetic with stable App identity/entrypoints. The helper
++        // reports warnings; it cannot establish installation completion.
++        if !old_locator.get_is_portable() {
++            crate::windows::create_or_update_manifest_lnks(&new_locator, Some(old_locator));
++        }
++        info!("Package applied successfully; required publication/registration/updater/hook checks completed.");
+ 
+         Ok(())
+     })();
+ 
+     reporter.close();
+-    remove_temp_dir_timed(&temp_path_new);
+-    remove_temp_dir_timed(&temp_path_old);
++    if action.is_ok() {
++        // Failure to remove only our temporary backups is best effort after success.
++        remove_temp_dir_timed(&temp_path_new);
++        remove_temp_dir_timed(&temp_path_old);
++    } else {
++        warn!(
++            "Apply failed; retaining owned staging/backup directories {:?} and {:?}",
++            temp_path_new, temp_path_old
++        );
++    }
+     action?;
+     Ok(new_locator)
+ }
+diff --git a/src/bins/src/commands/install.rs b/src/bins/src/commands/install.rs
+index f242e5cf..a263d4b8 100644
+--- a/src/bins/src/commands/install.rs
++++ b/src/bins/src/commands/install.rs
+@@ -123,7 +123,8 @@ pub fn install(pkg: &mut BundleZip, install_to: Option<&PathBuf>, start_args: Op
+ 
+     info!("Acquiring lock...");
+     let paths = create_config_from_root_dir(&root_path);
+-    let locator = VelopackLocator::new_with_manifest(paths, app);
++    fs::create_dir_all(&paths.PackagesDir)?;
++    let locator = VelopackLocator::new_with_manifest(paths, app)?;
+     let _mutex = locator.try_get_exclusive_lock()?;
+ 
+     let tx = if dialogs::get_silent() {
+diff --git a/src/bins/src/commands/start_windows_impl.rs b/src/bins/src/commands/start_windows_impl.rs
+index ffb21eca..d6385944 100644
+--- a/src/bins/src/commands/start_windows_impl.rs
++++ b/src/bins/src/commands/start_windows_impl.rs
+@@ -149,7 +149,7 @@ fn try_legacy_migration(root_dir: &PathBuf, manifest: &Manifest) -> Result<Velop
+     // new shortcuts will be force-created
+     let mut modified_manifest = manifest.clone();
+     modified_manifest.shortcut_locations = String::new();
+-    let locator = VelopackLocator::new_with_manifest(path_config, modified_manifest);
++    let locator = VelopackLocator::new_with_manifest(path_config, modified_manifest)?;
+ 
+     // Acquire lock for the rename and shortcut operations, but drop it before calling apply(),
+     // because apply() will acquire the same exclusive lock internally.
+diff --git a/src/bins/src/setup.rs b/src/bins/src/setup.rs
+index 083ddb64..57d8d8ee 100644
+--- a/src/bins/src/setup.rs
++++ b/src/bins/src/setup.rs
+@@ -123,73 +123,78 @@ fn main_inner() -> Result<()> {
+     let logfile = matches.get_one::<PathBuf>("log");
+     let desired_log_file = logfile
+         .cloned()
+-        .unwrap_or(velopack::logging::default_logfile_path(velopack::logging::NoLocator));
+-    velopack::logging::init_logging("setup", Some(&desired_log_file), true, verbose, None);
+-
+-    let debug = matches.get_one::<PathBuf>("debug");
+-    let install_to = matches.get_one::<PathBuf>("installto");
+-    let exe_args = matches.get_many::<OsString>("EXE_ARGS").map(|v| v.map(|f| f.to_os_string()).collect());
+-
+-    info!("Starting Velopack Setup ({})", env!("NGBV_VERSION"));
+-    info!("    Location: {:?}", env::current_exe()?);
+-    info!("    Silent: {}", silent);
+-    info!("    Verbose: {}", verbose);
+-    info!("    Log: {:?}", desired_log_file);
+-    info!("    Install To: {:?}", install_to);
+-    if cfg!(debug_assertions) {
+-        info!("    Debug: {:?}", debug);
+-    }
++        .or_else(|| velopack::logging::default_logfile_path(velopack::logging::NoLocator));
++    let log_guard = velopack::logging::init_confirmed_logging("setup", desired_log_file.as_ref(), true, verbose)?;
++    let result = (|| -> Result<()> {
++        let debug = matches.get_one::<PathBuf>("debug");
++        let install_to = matches.get_one::<PathBuf>("installto");
++        let exe_args = matches.get_many::<OsString>("EXE_ARGS").map(|v| v.map(|f| f.to_os_string()).collect());
++
++        info!("Starting Velopack Setup ({})", env!("NGBV_VERSION"));
++        info!("    Location: {:?}", env::current_exe()?);
++        info!("    Silent: {}", silent);
++        info!("    Verbose: {}", verbose);
++        info!("    Log: {:?}", desired_log_file);
++        info!("    Install To: {:?}", install_to);
++        if cfg!(debug_assertions) {
++            info!("    Debug: {:?}", debug);
++        }
+ 
+-    // change working directory to the containing directory of the exe
+-    let mut containing_dir = env::current_exe()?;
+-    containing_dir.pop();
+-    env::set_current_dir(containing_dir)?;
++        // change working directory to the containing directory of the exe
++        let mut containing_dir = env::current_exe()?;
++        containing_dir.pop();
++        env::set_current_dir(containing_dir)?;
+ 
+-    // load the bundle which is embedded or if missing from the debug nupkg path
+-    let osinfo = os_info::get();
+-    let osarch = shared::runtime_arch::RuntimeArch::from_current_system();
+-    info!("OS: {osinfo}, Arch={osarch:#?}");
++        // load the bundle which is embedded or if missing from the debug nupkg path
++        let osinfo = os_info::get();
++        let osarch = shared::runtime_arch::RuntimeArch::from_current_system();
++        info!("OS: {osinfo}, Arch={osarch:#?}");
+ 
+-    if !windows::is_windows_7_sp1_or_greater() {
+-        return Err(setup_errors::SetupError::WindowsVersionUnsupported.into());
+-    }
++        if !windows::is_windows_7_sp1_or_greater() {
++            return Err(setup_errors::SetupError::WindowsVersionUnsupported.into());
++        }
+ 
+-    // in debug mode only, allow a nupkg to be passed in as the first argument
+-    if cfg!(debug_assertions) {
+-        if let Some(pkg) = debug {
+-            info!("Loading bundle from DEBUG nupkg file {:?}...", pkg);
+-            let channel_override = env::current_exe()
+-                .and_then(File::open)
+-                .and_then(|f| unsafe { Mmap::map(&f) })
+-                .map(|mmap| read_signature_channel_override(&mmap))
+-                .unwrap_or_else(|e| {
+-                    warn!("Failed to map own executable to look for a channel override (non-fatal): {}", e);
+-                    None
+-                });
+-            let mut bundle = velopack::bundle::load_bundle_from_file(pkg)?;
++        // in debug mode only, allow a nupkg to be passed in as the first argument
++        if cfg!(debug_assertions) {
++            if let Some(pkg) = debug {
++                info!("Loading bundle from DEBUG nupkg file {:?}...", pkg);
++                let channel_override = env::current_exe()
++                    .and_then(File::open)
++                    .and_then(|f| unsafe { Mmap::map(&f) })
++                    .map(|mmap| read_signature_channel_override(&mmap))
++                    .unwrap_or_else(|e| {
++                        warn!("Failed to map own executable to look for a channel override (non-fatal): {}", e);
++                        None
++                    });
++                let mut bundle = velopack::bundle::load_bundle_from_file(pkg)?;
++                commands::install(&mut bundle, install_to, exe_args, channel_override.as_deref())?;
++                return Ok(());
++            }
++        }
++
++        info!("Reading bundle header...");
++        let (offset, length) = header_offset_and_length();
++        info!("Bundle offset = {}, length = {}", offset, length);
++
++        // try to load the bundle from embedded zip
++        if offset > 0 && length > 0 {
++            info!("Loading bundle from embedded zip...");
++            let file = File::open(env::current_exe()?)?;
++            let mmap = unsafe { Mmap::map(&file)? };
++            // the mmap covers our whole exe, so it also contains our own Authenticode signature
++            let channel_override = read_signature_channel_override(&mmap);
++            let zip_range: &[u8] = &mmap[offset as usize..(offset + length) as usize];
++            let mut bundle = velopack::bundle::load_bundle_from_memory(zip_range)?;
+             commands::install(&mut bundle, install_to, exe_args, channel_override.as_deref())?;
+             return Ok(());
+         }
+-    }
+ 
+-    info!("Reading bundle header...");
+-    let (offset, length) = header_offset_and_length();
+-    info!("Bundle offset = {}, length = {}", offset, length);
+-
+-    // try to load the bundle from embedded zip
+-    if offset > 0 && length > 0 {
+-        info!("Loading bundle from embedded zip...");
+-        let file = File::open(env::current_exe()?)?;
+-        let mmap = unsafe { Mmap::map(&file)? };
+-        // the mmap covers our whole exe, so it also contains our own Authenticode signature
+-        let channel_override = read_signature_channel_override(&mmap);
+-        let zip_range: &[u8] = &mmap[offset as usize..(offset + length) as usize];
+-        let mut bundle = velopack::bundle::load_bundle_from_memory(zip_range)?;
+-        commands::install(&mut bundle, install_to, exe_args, channel_override.as_deref())?;
+-        return Ok(());
++        Err(setup_errors::SetupError::EmbeddedZipMissing.into())
++    })();
++    if let Err(logging_error) = log_guard.finish() {
++        return Err(anyhow::anyhow!("Setup result: {:?}; explicit log failed: {}", result, logging_error));
+     }
+-
+-    Err(setup_errors::SetupError::EmbeddedZipMissing.into())
++    result
+ }
+ 
+ /// Looks for a promoted-channel tag in our own Authenticode signature (see
+diff --git a/src/bins/src/shared/util_osx.rs b/src/bins/src/shared/util_osx.rs
+index 34b1111b..2fb10129 100644
+--- a/src/bins/src/shared/util_osx.rs
++++ b/src/bins/src/shared/util_osx.rs
+@@ -57,7 +57,7 @@ fn test_start_and_stop_package() {
+     let mani = velopack::bundle::Manifest::default();
+     let mut paths = velopack::locator::VelopackLocatorConfig::default();
+     paths.RootAppDir = std::path::PathBuf::from("/Applications/Calcbot.app");
+-    let locator = VelopackLocator::new_with_manifest(paths, mani);
++    let locator = VelopackLocator::new_with_manifest(paths, mani)?;
+ 
+     let _ = force_stop_package(locator.get_root_dir());
+ 
+diff --git a/src/bins/src/stub.rs b/src/bins/src/stub.rs
+index e460d3b5..a1eefd29 100644
+--- a/src/bins/src/stub.rs
++++ b/src/bins/src/stub.rs
+@@ -15,7 +15,13 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+ fn main() -> ExitCode {
+     let my_path = std::env::current_exe().unwrap();
+     let default_log_file = logging::default_logfile_path(LocationContext::IAmUpdateExe);
+-    logging::init_logging("stub", Some(&default_log_file), false, false, None);
++    let _log_guard = match logging::init_confirmed_logging("stub", default_log_file.as_ref(), true, false) {
++        Ok(guard) => guard,
++        Err(error) => {
++            eprintln!("Stub logging initialization failed: {error}");
++            return ExitCode::FAILURE;
++        }
++    };
+ 
+     info!("--");
+     info!("Starting Velopack Stub (at {:?})", my_path);
+diff --git a/src/bins/src/update.rs b/src/bins/src/update.rs
+index 2502c1ea..5a3c9b1b 100644
+--- a/src/bins/src/update.rs
++++ b/src/bins/src/update.rs
+@@ -152,6 +152,7 @@ fn real_main() -> Result<()> {
+                 return Ok(());
+             }
+         }
++        eprintln!("Updater error: {:#}", e);
+         error!("An error has occurred: {:?}", e);
+         return Err(e);
+     }
+@@ -180,8 +181,11 @@ fn main_inner() -> Result<()> {
+ 
+     let verbose = get_flag_or_false(&matches, "verbose");
+     let log_file = matches.get_one("log");
+-    let desired_log_file = log_file.cloned().unwrap_or(default_logfile_path(&location_context));
+-    init_logging("update", Some(&desired_log_file), true, verbose, None);
++    let desired_log_file = log_file.cloned().or_else(|| default_logfile_path(&location_context));
++    #[cfg(windows)]
++    let log_guard = init_confirmed_logging("update", desired_log_file.as_ref(), true, verbose)?;
++    #[cfg(not(windows))]
++    init_logging("update", desired_log_file.as_ref(), true, verbose, None);
+ 
+     // change working directory to the parent directory of the exe
+     let mut containing_dir = env::current_exe()?;
+@@ -213,15 +217,17 @@ fn main_inner() -> Result<()> {
+         _ => bail!("Unknown subcommand '{subcommand}'. Try `--help` for more information."),
+     };
+ 
+-    if let Err(e) = result {
++    if let Err(e) = &result {
+         error!("{}", e);
+-        return Err(e);
+     }
+-
+-    Ok(())
++    #[cfg(windows)]
++    if let Err(logging_error) = log_guard.finish() {
++        return Err(anyhow!("Operation result: {:?}; explicit log failed: {}", result, logging_error));
++    }
++    result
+ }
+ 
+-fn patch(_context: LocationContext, matches: &ArgMatches) -> Result<()> {
++fn patch(context: LocationContext, matches: &ArgMatches) -> Result<()> {
+     let old_file = matches.get_one::<PathBuf>("old");
+     let deltas: Vec<&PathBuf> = matches.get_many::<PathBuf>("delta").unwrap_or_default().collect();
+     let output_file = matches.get_one::<PathBuf>("output");
+@@ -235,15 +241,10 @@ fn patch(_context: LocationContext, matches: &ArgMatches) -> Result<()> {
+         bail!("Missing required arguments. Please provide --old, --delta, and --output.");
+     }
+ 
+-    let temp_dir = match auto_locate_app_manifest(LocationContext::IAmUpdateExe) {
+-        Ok(locator) => locator.get_temp_dir_rand16(),
+-        Err(_) => {
+-            let mut temp_dir = std::env::temp_dir();
+-            let rand = shared::random_string(16);
+-            temp_dir.push("velopack_".to_owned() + &rand);
+-            temp_dir
+-        }
+-    };
++    let locator = auto_locate_app_manifest(context)?;
++    #[cfg(windows)]
++    let _path_pins = locator.pin_update_paths()?;
++    let temp_dir = locator.get_temp_dir_rand16();
+ 
+     let result = commands::delta(old_file.unwrap(), deltas, &temp_dir, output_file.unwrap());
+     let _ = remove_dir_all::remove_dir_all(temp_dir);
+diff --git a/src/lib-cpp/src/lib.rs b/src/lib-cpp/src/lib.rs
+index e0eeb5cc..de2e5211 100644
+--- a/src/lib-cpp/src/lib.rs
++++ b/src/lib-cpp/src/lib.rs
+@@ -648,7 +648,7 @@ pub extern "C" fn vpkc_app_run(p_user_data: *mut c_void) {
+         default_logfile_path(LocationContext::FromCurrentExe)
+     };
+ 
+-    init_logging("lib-cpp", Some(&log_file), false, false, Some(create_shared_logger()));
++    init_logging("lib-cpp", log_file.as_ref(), false, false, Some(create_shared_logger()));
+     app.run();
+ }
+ 
+diff --git a/src/lib-nodejs/velopack_nodeffi/src/lib.rs b/src/lib-nodejs/velopack_nodeffi/src/lib.rs
+index 1e2dcb4e..0ced871d 100644
+--- a/src/lib-nodejs/velopack_nodeffi/src/lib.rs
++++ b/src/lib-nodejs/velopack_nodeffi/src/lib.rs
+@@ -376,7 +376,7 @@ fn js_appbuilder_run(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+         logging::default_logfile_path(LocationContext::FromCurrentExe)
+     };
+ 
+-    logging::init_logging("lib-nodejs", Some(&log_file), false, false, Some(logger::create_shared_logger()));
++    logging::init_logging("lib-nodejs", log_file.as_ref(), false, false, Some(logger::create_shared_logger()));
+     builder.run();
+ 
+     Ok(undefined)
+diff --git a/src/lib-rust/src/bundle.rs b/src/lib-rust/src/bundle.rs
+index 05ecca46..bb6daf46 100644
+--- a/src/lib-rust/src/bundle.rs
++++ b/src/lib-rust/src/bundle.rs
+@@ -291,7 +291,7 @@ impl BundleZip<'_> {
+             info!("Extracting stub '{}' to '{:?}'", file_name, dest_path);
+             match self.extract_zip_idx_to_path(i, &dest_path) {
+                 Ok(_) => info!("Successfully extracted stub executable: {:?}", dest_path),
+-                Err(e) => warn!("Failed to extract stub executable {:?}: {} (non-fatal)", dest_path, e),
++                Err(e) => return Err(e),
+             }
+             archive = self.zip.borrow_mut();
+         }
+@@ -330,6 +330,15 @@ impl BundleZip<'_> {
+             }
+ 
+             let file_path_in_zip = re.replace(key, "").to_string();
++            #[cfg(target_os = "windows")]
++            if file_path_in_zip.contains(':')
++                || file_path_in_zip.ends_with(".__symlink")
++                || Path::new(&file_path_in_zip)
++                    .components()
++                    .any(|part| !matches!(part, std::path::Component::Normal(_)))
++            {
++                return Err(Error::InvalidPackage("Strict updater: unsafe payload path".into()));
++            }
+             let file_path_on_disk = Path::new(&current_path).join(&file_path_in_zip);
+ 
+             if symlink_regex.is_match(&file_path_in_zip) {
+diff --git a/src/lib-rust/src/locator.rs b/src/lib-rust/src/locator.rs
+index fe02c84f..4c77a231 100644
+--- a/src/lib-rust/src/locator.rs
++++ b/src/lib-rust/src/locator.rs
+@@ -7,9 +7,6 @@ use semver::Version;
+ use std::path::{Path, PathBuf};
+ use uuid::Uuid;
+ 
+-#[cfg(windows)]
+-use crate::known_path::get_local_app_data;
+-
+ bitflags::bitflags! {
+     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+     /// ShortcutLocationFlags is a bitflags enumeration of system shortcut locations.
+@@ -125,69 +122,90 @@ impl VelopackLocator {
+         }
+ 
+         let manifest = read_current_manifest(&config.ManifestPath)?;
+-        Ok(Self::new_with_manifest(config.clone(), manifest))
++        Self::new_with_manifest(config.clone(), manifest)
+     }
+ 
+     /// Creates a new VelopackLocator from the given paths and manifest.
+     #[cfg(windows)]
+-    pub fn new_with_manifest(mut paths: VelopackLocatorConfig, manifest: Manifest) -> Self {
+-        let root = paths.RootAppDir.clone();
+-        let default_packages_dir = root.join("packages");
+-        let has_custom_packages_dir = paths.PackagesDir != default_packages_dir;
+-
+-        if has_custom_packages_dir {
+-            // A custom PackagesDir was provided (e.g. via --packageDir)
+-            if misc::is_directory_writable(&paths.PackagesDir) {
+-                info!("Using custom packages directory (writable): {}", paths.PackagesDir.display());
+-            } else {
+-                warn!(
+-                    "Custom packages directory is not writable, falling through to standard logic: {}",
+-                    paths.PackagesDir.display()
+-                );
+-                // Fall through to standard logic below
+-                paths.PackagesDir = default_packages_dir.clone();
++    pub fn new_with_manifest(paths: VelopackLocatorConfig, manifest: Manifest) -> Result<Self, Error> {
++        let _pins = Self::pin_directories(&paths)?;
++        for directory in [&paths.RootAppDir, &paths.PackagesDir] {
++            if !misc::is_directory_writable(directory) {
++                return Err(Error::Other(format!(
++                    "Strict updater: directory is not writable: {}",
++                    directory.display()
++                )));
+             }
+         }
++        Ok(Self { paths, manifest })
++    }
+ 
+-        // Standard logic: only run if we don't have a valid custom dir
+-        if paths.PackagesDir == default_packages_dir {
+-            let is_writable = misc::is_directory_writable(&root);
+-            info!("Root directory '{}' writable: {}", root.display(), is_writable);
+-
+-            if is_writable {
+-                paths.PackagesDir = root.join("packages");
+-                info!("Using root packages directory: {}", paths.PackagesDir.display());
+-            } else if let Ok(app_data) = get_local_app_data() {
+-                let fallback_base = app_data.join(&manifest.id);
+-                paths.PackagesDir = fallback_base.join("packages");
+-                paths.UpdateExePath = fallback_base.join("Update.exe");
+-                info!("Using fallback directory: {}", fallback_base.display());
+-
+-                if let Err(e) = std::fs::create_dir_all(&paths.PackagesDir) {
+-                    error!("Unable to create fallback packages directory: {}", e);
+-                }
++    #[cfg(not(windows))]
++    pub fn new_with_manifest(paths: VelopackLocatorConfig, manifest: Manifest) -> Result<Self, Error> {
++        Ok(Self { paths, manifest })
++    }
+ 
+-                // If the fallback Update.exe doesn't exist yet (e.g. first launch after MSI install),
+-                // copy it from the root directory so UpdateExePath always points to an existing file.
+-                let root_update_exe = root.join("Update.exe");
+-                if !paths.UpdateExePath.exists() && root_update_exe.exists() {
+-                    match std::fs::copy(&root_update_exe, &paths.UpdateExePath) {
+-                        Ok(_) => info!("Copied Update.exe from root to fallback: {}", paths.UpdateExePath.display()),
+-                        Err(e) => error!("Failed to copy Update.exe to fallback path: {}", e),
+-                    }
++    // Hold real directory objects without DELETE sharing through patch/apply. Do not pin
++    // current/: apply intentionally renames that child. No alternate root is ever selected.
++    #[cfg(windows)]
++    fn pin_directories(paths: &VelopackLocatorConfig) -> Result<Vec<std::fs::File>, Error> {
++        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
++        use std::path::{Component, Prefix};
++        let mut pins = Vec::new();
++        let mut seen = std::collections::HashSet::new();
++        for directory in [&paths.RootAppDir, &paths.PackagesDir] {
++            if !directory.is_absolute()
++                || !matches!(directory.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
++                || directory.components().any(|p| matches!(p, Component::ParentDir))
++            {
++                return Err(Error::Other(
++                    "Strict updater: require an absolute local directory without traversal".into(),
++                ));
++            }
++            let ancestors: Vec<_> = directory.ancestors().collect();
++            for path in ancestors.into_iter().rev() {
++                if !seen.insert(path.to_path_buf()) {
++                    continue;
++                }
++                let file = std::fs::File::options()
++                    .access_mode(0x81)
++                    .share_mode(3)
++                    .custom_flags(0x02200000)
++                    .open(path)?;
++                let metadata = file.metadata()?;
++                if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
++                    return Err(Error::Other(format!("Strict updater: reparse/non-directory path: {}", path.display())));
+                 }
+-            } else {
+-                error!("Root directory is not writable and LocalAppData is unavailable. Updates may not work correctly.");
++                pins.push(file);
+             }
+         }
+-
+-        Self { paths, manifest }
++        Ok(pins)
+     }
+ 
+-    /// Creates a new VelopackLocator from the given paths and manifest.
+-    #[cfg(not(windows))]
+-    pub fn new_with_manifest(paths: VelopackLocatorConfig, manifest: Manifest) -> Self {
+-        Self { paths, manifest }
++    /// Pin the configured update directories and revalidate current manifest identity.
++    #[cfg(windows)]
++    pub fn pin_update_paths(&self) -> Result<Vec<std::fs::File>, Error> {
++        use std::os::windows::fs::MetadataExt;
++        let pins = Self::pin_directories(&self.paths)?;
++        for path in self.paths.ManifestPath.ancestors() {
++            if std::fs::symlink_metadata(path)?.file_attributes() & 0x400 != 0 {
++                return Err(Error::Other("Strict updater: reparse manifest/current path".into()));
++            }
++        }
++        let current = self.paths.load_manifest()?;
++        if current.id != self.manifest.id || current.version != self.manifest.version {
++            return Err(Error::Other("Strict updater: installation identity changed".into()));
++        }
++        for directory in [&self.paths.RootAppDir, &self.paths.PackagesDir] {
++            if !misc::is_directory_writable(directory) {
++                return Err(Error::Other(format!(
++                    "Strict updater: directory became unavailable: {}",
++                    directory.display()
++                )));
++            }
++        }
++        info!("Strict updater: configured paths verified");
++        Ok(pins)
+     }
+ 
+     /// Returns the path to the current app's packages directory.
+@@ -550,7 +568,7 @@ pub fn auto_locate_app_manifest(context: LocationContext) -> Result<VelopackLoca
+         IsPortable: true,
+     };
+ 
+-    Ok(VelopackLocator::new_with_manifest(config, app))
++    VelopackLocator::new_with_manifest(config, app)
+ }
+ 
+ #[cfg(target_os = "macos")]
+@@ -614,7 +632,7 @@ pub fn auto_locate_app_manifest(context: LocationContext) -> Result<VelopackLoca
+         IsPortable: true,
+     };
+ 
+-    Ok(VelopackLocator::new_with_manifest(config, app))
++    VelopackLocator::new_with_manifest(config, app)
+ }
+ 
+ fn read_current_manifest(nuspec_path: &Path) -> Result<Manifest, Error> {
+@@ -664,11 +682,12 @@ fn test_locator_staged_id_for_new_user() {
+     let test_dir = tmp_buf.join(format!("velopack_{}", misc::random_string(8)));
+ 
+     let mut paths = VelopackLocatorConfig::default();
++    paths.RootAppDir = tmp_buf.clone();
+     paths.PackagesDir = test_dir;
+     //Esure the packages directory exists
+     assert!(std::fs::create_dir_all(&paths.PackagesDir).is_ok());
+ 
+-    let locator = VelopackLocator::new_with_manifest(paths, Manifest::default());
++    let locator = VelopackLocator::new_with_manifest(paths, Manifest::default()).unwrap();
+ 
+     let staged_user_id = locator.get_staged_user_id();
+ 
+@@ -691,11 +710,12 @@ fn test_locator_staged_id_for_existing_user() {
+     let test_dir = tmp_buf.join(format!("velopack_{}", misc::random_string(8)));
+ 
+     let mut paths = VelopackLocatorConfig::default();
++    paths.RootAppDir = tmp_buf.clone();
+     paths.PackagesDir = test_dir;
+     //Esure the packages directory exists
+     assert!(std::fs::create_dir_all(&paths.PackagesDir).is_ok());
+ 
+-    let locator = VelopackLocator::new_with_manifest(paths, Manifest::default());
++    let locator = VelopackLocator::new_with_manifest(paths, Manifest::default()).unwrap();
+ 
+     let packages_dir = locator.get_packages_dir();
+     let beta_id_path = packages_dir.join(".betaId");
+@@ -707,3 +727,76 @@ fn test_locator_staged_id_for_existing_user() {
+ 
+     assert_eq!(expected_user_id, staged_user_id);
+ }
++
++#[cfg(all(test, windows))]
++mod strict_tests {
++    use super::*;
++    fn sandbox() -> PathBuf {
++        let base = std::env::var_os("R012_TEST_ROOT").expect("explicit synthetic test root required");
++        let path = PathBuf::from(base).join(Uuid::new_v4().to_string());
++        std::fs::create_dir_all(&path).unwrap();
++        path
++    }
++    fn paths(base: &Path) -> VelopackLocatorConfig {
++        VelopackLocatorConfig {
++            RootAppDir: base.join("App"),
++            PackagesDir: base.join("cache"),
++            UpdateExePath: base.join("App/Update.exe"),
++            ..Default::default()
++        }
++    }
++    #[test]
++    fn strict_custom_packages_remain_exact() {
++        let base = sandbox();
++        let p = paths(&base);
++        std::fs::create_dir(&p.RootAppDir).unwrap();
++        std::fs::create_dir(&p.PackagesDir).unwrap();
++        let locator = VelopackLocator::new_with_manifest(p.clone(), Manifest::default()).unwrap();
++        assert_eq!(locator.get_packages_dir(), p.PackagesDir);
++        assert!(!p.RootAppDir.join("packages").exists());
++    }
++    #[test]
++    fn strict_missing_packages_fails_without_default() {
++        let base = sandbox();
++        let p = paths(&base);
++        std::fs::create_dir(&p.RootAppDir).unwrap();
++        assert!(VelopackLocator::new_with_manifest(p.clone(), Manifest::default()).is_err());
++        assert!(!p.PackagesDir.exists());
++        assert!(!p.RootAppDir.join("packages").exists());
++    }
++    #[test]
++    fn strict_missing_root_is_not_created() {
++        let base = sandbox();
++        let p = paths(&base);
++        std::fs::create_dir(&p.PackagesDir).unwrap();
++        assert!(VelopackLocator::new_with_manifest(p.clone(), Manifest::default()).is_err());
++        assert!(!p.RootAppDir.exists());
++        assert_eq!(std::fs::read_dir(&p.PackagesDir).unwrap().count(), 0);
++    }
++    #[test]
++    fn strict_traversal_rejected() {
++        let base = sandbox();
++        let mut p = paths(&base);
++        std::fs::create_dir(&p.RootAppDir).unwrap();
++        std::fs::create_dir(&p.PackagesDir).unwrap();
++        p.PackagesDir = p.RootAppDir.join("../cache");
++        assert!(VelopackLocator::new_with_manifest(p, Manifest::default()).is_err());
++    }
++    #[test]
++    fn strict_relative_rejected() {
++        let base = sandbox();
++        let mut p = paths(&base);
++        std::fs::create_dir(&p.RootAppDir).unwrap();
++        p.PackagesDir = PathBuf::from("packages");
++        assert!(VelopackLocator::new_with_manifest(p, Manifest::default()).is_err());
++    }
++    #[test]
++    fn strict_probe_does_not_truncate_existing_file() {
++        let base = sandbox();
++        let sentinel = base.join(".velopack_dir_test");
++        std::fs::write(&sentinel, b"preserved").unwrap();
++        assert!(misc::is_directory_writable(&base));
++        assert_eq!(std::fs::read(sentinel).unwrap(), b"preserved");
++        assert_eq!(std::fs::read_dir(base).unwrap().count(), 1);
++    }
++}
+diff --git a/src/lib-rust/src/logging.rs b/src/lib-rust/src/logging.rs
+index 043f276d..79050792 100644
+--- a/src/lib-rust/src/logging.rs
++++ b/src/lib-rust/src/logging.rs
+@@ -7,6 +7,7 @@ use simplelog::*;
+ #[cfg(feature = "file-logging")]
+ use time::format_description::{modifier, Component, FormatItem};
+ 
++#[cfg(not(windows))]
+ static LOGGING_FILE_NAME: &str = "velopack.log";
+ 
+ /// A placeholder that can be passed to `default_logfile_path` when no locator
+@@ -53,37 +54,30 @@ fn default_file_macos<L: TryInto<VelopackLocator>>(locator: L) -> PathBuf {
+     std::env::temp_dir().join(file_name)
+ }
+ 
++// Windows never chooses a file destination implicitly, nor evaluates the locator.
+ #[cfg(target_os = "windows")]
+-fn default_file_windows<L: TryInto<VelopackLocator>>(locator: L) -> PathBuf {
+-    use crate::known_path::get_local_app_data;
+-
+-    let file_name = match locator.try_into() {
+-        Ok(locator) => format!("velopack_{}.log", locator.get_manifest_id()),
+-        Err(_) => LOGGING_FILE_NAME.to_string(),
+-    };
+-
+-    if let Ok(appdata) = get_local_app_data() {
+-        let log_dir = appdata.join("velopack");
+-        let _ = std::fs::create_dir_all(&log_dir);
+-        return log_dir.join(file_name);
+-    }
+-
+-    std::env::temp_dir().join(file_name)
++fn default_file_windows<L: TryInto<VelopackLocator>>(_locator: L) -> Option<PathBuf> {
++    None
+ }
+ 
+-/// Default log location for Velopack on the current OS.
+-pub fn default_logfile_path<L: TryInto<VelopackLocator>>(locator: L) -> PathBuf {
++#[cfg(all(windows, feature = "file-logging"))]
++mod confirmed;
++#[cfg(all(windows, feature = "file-logging"))]
++pub use confirmed::{init_confirmed_logging, ConfirmedLog};
++
++/// Default log location, or None for console/callback-only Windows logging.
++pub fn default_logfile_path<L: TryInto<VelopackLocator>>(locator: L) -> Option<PathBuf> {
+     #[cfg(target_os = "windows")]
+     {
+         default_file_windows(locator)
+     }
+     #[cfg(target_os = "linux")]
+     {
+-        default_file_linux(locator)
++        Some(default_file_linux(locator))
+     }
+     #[cfg(target_os = "macos")]
+     {
+-        default_file_macos(locator)
++        Some(default_file_macos(locator))
+     }
+ }
+ 
+@@ -156,3 +150,16 @@ fn get_config(process_name: Option<&str>) -> Config {
+     let _ = c.set_time_offset_to_local(); // might fail if local tz can't be determined
+     c.build()
+ }
++
++#[cfg(all(test, windows))]
++#[test]
++fn strict_windows_default_log_has_no_locator_or_filesystem_side_effects() {
++    struct Forbidden;
++    impl TryInto<VelopackLocator> for Forbidden {
++        type Error = Error;
++        fn try_into(self) -> Result<VelopackLocator, Error> {
++            panic!("default logging must not resolve paths")
++        }
++    }
++    assert!(default_logfile_path(Forbidden).is_none());
++}
+diff --git a/src/lib-rust/src/misc.rs b/src/lib-rust/src/misc.rs
+index 1a87e8b3..ced505c1 100644
+--- a/src/lib-rust/src/misc.rs
++++ b/src/lib-rust/src/misc.rs
+@@ -71,15 +71,19 @@ pub fn calculate_sha1_sha256<P: AsRef<Path>>(file: P) -> Result<(String, String)
+ 
+ #[cfg(target_os = "windows")]
+ pub fn is_directory_writable<P1: AsRef<Path>>(path: P1) -> bool {
++    use std::io::Write;
+     use std::os::windows::fs::OpenOptionsExt;
+     let path = path.as_ref();
+-    let path = path.join(".velopack_dir_test");
++    let path = path.join(format!(".velopack_dir_test.{}", uuid::Uuid::new_v4()));
+     let result = std::fs::File::options()
+-        .create(true)
+-        .truncate(true)
++        .create_new(true)
+         .write(true)
+         .custom_flags(0x04000000) // FILE_FLAG_DELETE_ON_CLOSE
+-        .open(&path);
++        .open(&path)
++        .and_then(|mut file| {
++            file.write_all(&[0])?;
++            file.sync_all()
++        });
+ 
+     if let Err(e) = result {
+         warn!("Failed to open directory for writing {:?}: {}", path, e);
+diff --git a/src/lib-rust/src/logging/confirmed.rs b/src/lib-rust/src/logging/confirmed.rs
+new file mode 100644
+index 00000000..844add07
+--- /dev/null
++++ b/src/lib-rust/src/logging/confirmed.rs
+@@ -0,0 +1,222 @@
++use super::get_config;
++use crate::Error;
++use simplelog::{ColorChoice, CombinedLogger, LevelFilter, SharedLogger, TermLogger, TerminalMode, WriteLogger};
++use std::fs::{File, OpenOptions};
++use std::io::{self, Write};
++use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
++use std::path::{Component, PathBuf, Prefix};
++use std::sync::{
++    atomic::{AtomicBool, Ordering},
++    Arc, Mutex,
++};
++
++struct State {
++    file: Mutex<Option<File>>,
++    failed: AtomicBool,
++}
++struct Writer(Arc<State>);
++impl Write for Writer {
++    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
++        let result = (|| {
++            let mut slot = self.0.file.lock().map_err(|_| io::Error::other("log lock poisoned"))?;
++            slot.as_mut().ok_or_else(|| io::Error::other("confirmed log closed"))?.write(bytes)
++        })();
++        if result.is_err() || (!bytes.is_empty() && matches!(&result, Ok(0))) {
++            self.0.failed.store(true, Ordering::SeqCst);
++        }
++        result
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        let result = (|| {
++            let mut slot = self.0.file.lock().map_err(|_| io::Error::other("log lock poisoned"))?;
++            slot.as_mut().ok_or_else(|| io::Error::other("confirmed log closed"))?.flush()
++        })();
++        if result.is_err() {
++            self.0.failed.store(true, Ordering::SeqCst);
++        }
++        result
++    }
++}
++
++/// Lifetime of a newly-created explicit log and its checked directory objects.
++/// No file or directory is selected or created when the explicit destination is None.
++pub struct ConfirmedLog {
++    state: Option<Arc<State>>,
++    _parents: Vec<File>,
++}
++impl ConfirmedLog {
++    /// Flush, detect any earlier writer failure, and close the file before releasing directory pins.
++    pub fn finish(self) -> Result<(), Error> {
++        log::logger().flush();
++        if let Some(state) = &self.state {
++            let mut slot = state.file.lock().map_err(|_| Error::Other("confirmed log lock poisoned".into()))?;
++            let sync = slot.as_ref().map_or(Ok(()), File::sync_all);
++            slot.take();
++            sync?;
++            if state.failed.load(Ordering::SeqCst) {
++                return Err(Error::Other("confirmed log write/flush failed".into()));
++            }
++        }
++        Ok(())
++    }
++}
++impl Drop for ConfirmedLog {
++    fn drop(&mut self) {
++        if let Some(state) = &self.state {
++            // Even unwinding/poisoning cannot leave the global logger holding a writable file.
++            state.file.lock().unwrap_or_else(|poison| poison.into_inner()).take();
++        }
++    }
++}
++
++fn open_confirmed(path: Option<&PathBuf>) -> Result<ConfirmedLog, Error> {
++    let Some(path) = path else {
++        return Ok(ConfirmedLog {
++            state: None,
++            _parents: Vec::new(),
++        });
++    };
++    if !path.is_absolute()
++        || !matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
++        || path.components().any(|p| matches!(p, Component::ParentDir | Component::CurDir))
++    {
++        return Err(Error::Other("explicit log requires an absolute local path without traversal".into()));
++    }
++    for part in path.components() {
++        if let Component::Normal(name) = part {
++            let text = name.to_string_lossy();
++            let stem = text.split('.').next().unwrap_or("").to_ascii_uppercase();
++            if text.is_empty()
++                || text.contains(':')
++                || text.ends_with(['.', ' '])
++                || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
++                || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && matches!(stem.as_bytes()[3], b'1'..=b'9'))
++            {
++                return Err(Error::Other("unsafe explicit log component".into()));
++            }
++        }
++    }
++    let parent = path.parent().ok_or_else(|| Error::Other("explicit log parent missing".into()))?;
++    let mut pins = Vec::new();
++    for dir in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
++        let file = OpenOptions::new().access_mode(0x81).share_mode(3).custom_flags(0x02200000).open(dir)?;
++        let meta = file.metadata()?;
++        if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
++            return Err(Error::Other("explicit log parent is reparse/non-directory".into()));
++        }
++        let expected = format!("\\\\?\\{}", dir.display());
++        if !std::fs::canonicalize(dir)?.to_string_lossy().eq_ignore_ascii_case(&expected) {
++            return Err(Error::Other("explicit log parent aliases another path".into()));
++        }
++        pins.push(file);
++    }
++    // No append, overwrite, rotation, parent creation, or alternate destination.
++    let file = OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .share_mode(1)
++        .custom_flags(0x00200000)
++        .open(path)?;
++    let meta = file.metadata()?;
++    if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
++        return Err(Error::Other("explicit log is not a regular file".into()));
++    }
++    let expected = format!("\\\\?\\{}", path.display());
++    if !std::fs::canonicalize(path)?.to_string_lossy().eq_ignore_ascii_case(&expected) {
++        return Err(Error::Other("explicit log aliases another object".into()));
++    }
++    let state = Arc::new(State {
++        file: Mutex::new(Some(file)),
++        failed: AtomicBool::new(false),
++    });
++    Ok(ConfirmedLog {
++        state: Some(state),
++        _parents: pins,
++    })
++}
++
++/// Configure console logging and, only when explicitly requested, a confirmed new local file.
++/// Opening/validation errors propagate; there is no LocalAppData or TEMP substitute.
++pub fn init_confirmed_logging(process: &str, file: Option<&PathBuf>, console: bool, verbose: bool) -> Result<ConfirmedLog, Error> {
++    let guard = open_confirmed(file)?;
++    let mut loggers: Vec<Box<dyn SharedLogger>> = Vec::new();
++    if console {
++        loggers.push(TermLogger::new(
++            if verbose {
++                LevelFilter::Debug
++            } else {
++                LevelFilter::Info
++            },
++            get_config(None),
++            TerminalMode::Mixed,
++            ColorChoice::Never,
++        ));
++    }
++    if let Some(state) = &guard.state {
++        loggers.push(WriteLogger::new(LevelFilter::Trace, get_config(Some(process)), Writer(state.clone())));
++    }
++    CombinedLogger::init(loggers).map_err(|e| Error::Other(format!("confirmed logger initialization failed: {e}")))?;
++    log_panics::init();
++    Ok(guard)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn dir() -> PathBuf {
++        let root = std::env::var_os("R012_TEST_ROOT").expect("explicit test root required");
++        let path = PathBuf::from(root).join(uuid::Uuid::new_v4().to_string());
++        std::fs::create_dir_all(&path).unwrap();
++        path
++    }
++    #[test]
++    fn strict_log_none_has_no_files() {
++        let guard = open_confirmed(None).unwrap();
++        assert!(guard.state.is_none());
++        guard.finish().unwrap();
++    }
++    #[test]
++    fn strict_log_existing_file_is_preserved() {
++        let d = dir();
++        let p = d.join("sentinel.log");
++        std::fs::write(&p, b"old").unwrap();
++        assert!(open_confirmed(Some(&p)).is_err());
++        assert_eq!(std::fs::read(&p).unwrap(), b"old");
++    }
++    #[test]
++    fn strict_log_bad_paths_fail_before_creation() {
++        let d = dir();
++        for p in [
++            PathBuf::from("relative.log"),
++            d.join("../escape.log"),
++            d.join("NUL"),
++            d.join("log:stream"),
++            d.join("missing/entry.log"),
++            PathBuf::from(r"\\unresolved.invalid\share\log.txt"),
++        ] {
++            assert!(open_confirmed(Some(&p)).is_err(), "{:?}", p);
++        }
++        assert_eq!(std::fs::read_dir(d).unwrap().count(), 0);
++    }
++    #[test]
++    fn strict_log_pins_and_handles_release() {
++        let d = dir();
++        let p = d.join("new.log");
++        let guard = open_confirmed(Some(&p)).unwrap();
++        assert!(OpenOptions::new().write(true).open(&p).is_err());
++        assert!(std::fs::rename(&d, d.with_extension("swap")).is_err());
++        guard.finish().unwrap();
++        std::fs::rename(&d, d.with_extension("released")).unwrap();
++    }
++    #[test]
++    fn strict_log_latched_writer_failure_prevents_success() {
++        let d = dir();
++        let p = d.join("failed.log");
++        let guard = open_confirmed(Some(&p)).unwrap();
++        let state = guard.state.as_ref().unwrap().clone();
++        state.file.lock().unwrap().take();
++        assert!(Writer(state).write_all(b"must fail after closed writer").is_err());
++        assert!(guard.finish().is_err());
++        assert!(OpenOptions::new().write(true).open(&p).is_ok());
++    }
++}
