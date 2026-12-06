@@ -1,5 +1,14 @@
 # Единый журнал Minecraft Launcher
 
+> Снимок 06.12.2026. Ветка [fix/v061-server-profile-persistence](https://github.com/lDiestrol/minecraft-launcher/tree/fix/v061-server-profile-persistence)
+> сохраняет исправление поверх `a5a63cfa65eaa4fa244f36e6d3486093e0c8faf9`.
+> После ошибки записи при смене сервера локальные правки сохраняют последнюю успешно
+> записанную пару ServerUrl и SelectedProfileId. Повторное подключение обновляет её
+> после успешной записи. Сохранённые результаты этого кода: 31/31 тестов приложения,
+> регрессия 619 PASS, 12 известных отказов symlink, 1 skip.
+> Preview 1 остаётся черновиком с пометкой BLOCKED. Установленная проверка исправленного
+> кандидата переносится на чистую Windows 11 VM.
+
 > Снимок 06.12.2026. Ветка `release/v0.6.1-preview.1` объединяет дерево GUI Bootstrapper
 > из [PR #14](https://github.com/lDiestrol/minecraft-launcher/pull/14), квалифицированный
 > локальный overlay R01 и Guardian, а также исправление offline settings. Production

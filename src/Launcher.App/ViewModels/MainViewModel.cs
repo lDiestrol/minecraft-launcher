@@ -21,6 +21,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IAppLogger _logger;
     private Task<bool> _pendingSettingsSave = Task.FromResult(true);
     private bool _settingsLoaded;
+    private long _settingsConnectionRevision;
     private LauncherSettings _settings = new();
     private BootstrapConfiguration? _bootstrap;
     private LauncherScreen _screen = LauncherScreen.Onboarding;
@@ -251,7 +252,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 RepairCommand.RaiseCanExecuteChanged();
                 RaiseProfileFileCommandCanExecuteChanged();
-                ScheduleSettingsSave();
+                ScheduleSettingsSave(value);
             }
         }
     }
@@ -519,8 +520,9 @@ public sealed class MainViewModel : ObservableObject
                 SelectedProfileId = selected.Id,
                 RamMb = RamMb,
             };
-            if (!await SaveSettingsAsync(newSettings))
+            if (!await QueueSettingsSaveAsync(() => newSettings, confirmsServer: true))
             {
+                StatusText = "Ошибка";
                 return;
             }
 
@@ -1117,25 +1119,39 @@ public sealed class MainViewModel : ObservableObject
     private bool CanConnect() =>
         !IsBusy && ServerUrlNormalizer.TryNormalize(ServerUrl, out _, out _);
 
-    private void ScheduleSettingsSave()
+    private void ScheduleSettingsSave(GameProfile? profile = null)
     {
         if (!_settingsLoaded)
         {
             return;
         }
 
-        _ = SaveSettingsAsync(CurrentSettings());
+        _ = QueueLocalSettingsSaveAsync(profile);
     }
 
-    private LauncherSettings CurrentSettings() => new()
+    private Task<bool> QueueLocalSettingsSaveAsync(GameProfile? profile = null)
     {
-        // Only ConnectAsync can establish a new confirmed server. UI text may be
-        // an untested address, and no active profile is available while offline.
-        ServerUrl = _settings.ServerUrl,
-        Nickname = Nickname,
-        SelectedProfileId = _bootstrap is null ? _settings.SelectedProfileId : SelectedProfile?.Id,
-        RamMb = RamMb,
-    };
+        string nickname = Nickname;
+        int ramMb = RamMb;
+        string? profileId = profile?.Id;
+        string? profileServer = _bootstrap?.BootstrapUri.AbsoluteUri;
+        long profileRevision = _settingsConnectionRevision;
+
+        return QueueSettingsSaveAsync(() => new LauncherSettings
+        {
+            Nickname = nickname,
+            RamMb = ramMb,
+            ServerUrl = _settings.ServerUrl,
+            // Merge with the server/profile pair that actually reached disk.
+            // Only a selection from the still-current connection can change it.
+            SelectedProfileId = profileId is not null &&
+                profileServer is not null &&
+                profileServer == _settings.ServerUrl &&
+                profileRevision == _settingsConnectionRevision
+                    ? profileId
+                    : _settings.SelectedProfileId,
+        });
+    }
 
     public async Task<bool> FlushSettingsAsync()
     {
@@ -1145,7 +1161,7 @@ public sealed class MainViewModel : ObservableObject
             return false;
         }
 
-        Task<bool> pending = SaveSettingsAsync(CurrentSettings());
+        Task<bool> pending = QueueLocalSettingsSaveAsync();
         while (true)
         {
             bool saved = await pending;
@@ -1158,22 +1174,28 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private Task<bool> SaveSettingsAsync(LauncherSettings settings)
+    private Task<bool> QueueSettingsSaveAsync(Func<LauncherSettings> createSettings, bool confirmsServer = false)
     {
-        // Snapshot and enqueue on the UI thread, before any await. All writers,
-        // including ConnectAsync, share this ordered chain. Failed writes never
-        // poison the queue; Done/Close must wait for the latest snapshot.
-        _settings = settings;
-        _pendingSettingsSave = SaveQueuedSettingsAsync(_pendingSettingsSave, settings);
+        _pendingSettingsSave = SaveQueuedSettingsAsync(_pendingSettingsSave, createSettings, confirmsServer);
         return _pendingSettingsSave;
     }
 
-    private async Task<bool> SaveQueuedSettingsAsync(Task<bool> previous, LauncherSettings settings)
+    private async Task<bool> SaveQueuedSettingsAsync(
+        Task<bool> previous,
+        Func<LauncherSettings> createSettings,
+        bool confirmsServer)
     {
         await previous;
         try
         {
+            LauncherSettings settings = createSettings();
             await _settingsStore.SaveAsync(settings);
+            _settings = settings;
+            if (confirmsServer)
+            {
+                _settingsConnectionRevision++;
+            }
+
             if (ErrorText == SettingsSaveError)
             {
                 ErrorText = null;
